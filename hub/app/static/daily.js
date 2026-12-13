@@ -89,14 +89,15 @@ function dailyTile(cls = "w2 w2d w3l") {
 function viewDaily() {
   const d = S.daily;
   const vname = d?.vehicles?.length === 1 ? d.vehicles[0].name : "Garage";
-  const tabs = [["todo", "To-do"], ["routines", "Routines"], ["garage", vname]];
+  const tabs = [["todo", "To-do"], ["habits", "Habits"], ["routines", "Routines"], ["garage", vname]];
   const c = d?.summary?.counts || {};
-  const badge = { todo: c.tasks, routines: c.routines, garage: c.service };
+  const hb = S.habits && !S.habits.error ? S.habits.due - S.habits.done : 0;
+  const badge = { todo: c.tasks, habits: hb, routines: c.routines, garage: c.service };
   const head = `<div class="page-head"><div><h1>Daily</h1><div class="sub">${new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</div></div></div>
     <div class="seg wide">${tabs.map(([k, l]) => `<button class="${S.dtab === k ? "on" : ""}" data-act="dtab" data-arg="${k}">${esc(l)}${badge[k] ? `<i class="badge">${badge[k]}</i>` : ""}</button>`).join("")}</div>`;
   if (!d) return head + `<div class="tile"><div class="skeleton"></div><div class="skeleton"></div></div>`;
   if (d.error) return head + `<div class="tile"><div class="err">${esc(d.error)}</div></div>`;
-  return head + ({ todo: viewTodo, routines: viewRoutines, garage: viewGarage }[S.dtab] || viewTodo)(d);
+  return head + ({ todo: viewTodo, habits: viewHabits, routines: viewRoutines, garage: viewGarage }[S.dtab] || viewTodo)(d);
 }
 
 function group(label, rows, extra = "") {

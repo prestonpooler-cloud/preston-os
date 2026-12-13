@@ -190,7 +190,7 @@ async function load(key, path) {
 }
 const loadAll = () => Promise.all([
   load("weather", "/api/weather"), load("cal", "/api/calendar?days=7"),
-  load("budget", "/api/budget"), load("home", "/api/home"), load("gym", "/api/gym"), load("daily", "/api/daily"), load("turf", "/api/triturf"),
+  load("budget", "/api/budget"), load("home", "/api/home"), load("gym", "/api/gym"), load("daily", "/api/daily"), load("habits", "/api/habits"), load("turf", "/api/triturf"),
 ]);
 async function loadSettings() { S.settings = await api("/api/settings"); render(); }
 
@@ -204,6 +204,7 @@ function startPolling() {
   every(5 * 60e3, () => load("cal", "/api/calendar?days=7"));
   every(2 * 60e3, () => load("budget", "/api/budget"));
   every(2 * 60e3, () => load("daily", "/api/daily"));
+  every(2 * 60e3, () => load("habits", "/api/habits"));
   every(2 * 60e3, () => load("gym", "/api/gym"));
   every(2 * 60e3, () => load("turf", "/api/triturf"));
   document.onvisibilitychange = () => { if (document.visibilityState === "visible") loadAll(); };
@@ -419,6 +420,7 @@ function viewToday() {
     ${billsTile("w2l")}
     ${calTile()}
     ${dailyTile()}
+    ${habitsTile()}
     ${gymTile()}
     ${turfTile()}
   </div>
@@ -539,9 +541,13 @@ function turfTile(cls = "w2 w2d w3l", full = false) {
   const rows = [...late.map((r) => ({ ...r, bad: true })), ...todayPosts].slice(0, full ? 6 : 3);
   const tasks = (t.tasks_due || []).length;
   const shoot = (t.shoots || [])[0];
+  const o = t.orders, od = (o?.next || []).filter((x) => x.day);
+  const ordersLine = o && (od.length || o.quotes) ? `<a class="li" href="${link("#work")}"><div class="grow"><div class="name">${od.length ? `${od.length} deliver${od.length > 1 ? "ies" : "y"} this week${o.week_sqft ? ` · ${o.week_sqft.toLocaleString("en-US")} sq ft` : ""}` : "No deliveries booked"}</div>
+    <div class="sub ${o.late ? "neg" : ""}">${[o.late ? `${o.late} past due` : od[0] ? `Next: ${esc(od[0].customer)} ${relDay(od[0].day)}` : "", o.quotes ? `${o.quotes} open quote${o.quotes > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")}</div></div>${ico("chev")}</a>` : "";
   return `<section class="tile ${cls}">${head}
     <div style="display:flex;align-items:baseline;gap:8px"><div class="big num">${w.posted}</div><div class="muted">of ${w.goal} posts this week</div></div>
     <div class="bar"><i style="width:${w.goal ? Math.min(100, (w.done / w.goal) * 100) : 0}%"></i></div>
+    ${ordersLine ? `<div class="list" style="margin-top:10px">${ordersLine}</div>` : ""}
     ${rows.length ? `<div class="list" style="margin-top:10px">${rows.map((r) => `<a class="li" href="${link("#item/" + r.id)}"><div class="grow"><div class="name">${esc(r.title)}</div><div class="sub ${r.bad ? "neg" : ""}">${esc(r.sub)}</div></div>${ico("chev")}</a>`).join("")}</div>` : `<div class="muted" style="font-size:13px;margin-top:10px">Nothing late or due to post today.</div>`}
     <div class="muted" style="font-size:12.5px;margin-top:8px">${[tasks ? `${tasks} task${tasks > 1 ? "s" : ""} due` : "", shoot ? `Shoot ${relDay(shoot.day)}: ${esc(shoot.title)}` : "", t.leads?.open ? `${t.leads.open} open lead${t.leads.open > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ") || esc(t.season?.title || "")}</div>
     ${full ? `<div style="display:flex;gap:8px;margin-top:12px"><input class="field" id="turf-idea" placeholder="Quick idea or task for Tri Turf" style="flex:1">
@@ -846,7 +852,7 @@ async function onClick(e) {
     }
     case "pw": try { await api("/api/password", { body: { old: $("#pw_old").value, new: $("#pw_new").value } }); toast("Password changed"); } catch (err) { toast(err.message); } return;
     case "logout": await api("/api/logout", { body: {} }).catch(() => {}); closeSheet(); return boot();
-    default: return dailyClick(act, arg, el);
+    default: return /^(habit|hwday)/.test(act) ? habitClick(act, arg, el) : dailyClick(act, arg, el);
   }
 }
 

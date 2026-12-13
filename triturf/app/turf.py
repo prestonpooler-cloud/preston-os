@@ -33,6 +33,8 @@ SPEC = {
     "snippets": {"text": ["kind", "name", "text"], "req": ["text"]},
     "leads": {"text": ["name", "contact", "city", "source", "product", "status", "notes"], "date": ["day"],
               "int": ["campaign_id", "item_id"], "num": ["value", "sqft"], "req": ["name"]},
+    "orders": {"text": ["customer", "phone", "address", "city", "grass", "unit", "service", "status", "time", "crew", "notes", "paid_at"],
+               "date": ["day"], "int": ["lead_id"], "num": ["qty", "sqft", "miles", "price", "deposit"], "req": ["customer"]},
 }
 ENUMS = {
     ("items", "kind"): set(pb.KINDS), ("items", "stage"): set(pb.STAGE_KEYS),
@@ -40,17 +42,20 @@ ENUMS = {
     ("tasks", "status"): {k for k, _ in pb.TASK_STATUS}, ("leads", "status"): {k for k, _ in pb.LEAD_STATUS},
     ("shoots", "status"): {"planned", "shot", "cancelled"}, ("shoots", "release"): {"", "none", "pending", "signed"},
     ("campaigns", "status"): {"planned", "active", "done"},
+    ("orders", "status"): {k for k, _ in pb.ORDER_STATUS}, ("orders", "service"): {k for k, _ in pb.SERVICES},
+    ("orders", "unit"): {k for k, _ in pb.UNITS}, ("orders", "grass"): set(pb.GRASSES),
 }
 DEFAULTS = {
     ("items", "kind"): "post", ("items", "stage"): "idea", ("items", "priority"): 1, ("items", "archived"): 0,
     ("posts", "status"): "planned", ("tasks", "status"): "todo", ("tasks", "area"): "Marketing", ("tasks", "priority"): 1,
     ("shoots", "status"): "planned", ("campaigns", "status"): "planned", ("leads", "status"): "new",
     ("systems", "status"): "active", ("systems", "mfa"): 0,
+    ("orders", "status"): "quote", ("orders", "service"): "delivery", ("orders", "unit"): "pallet", ("orders", "grass"): "Bermuda",
 }
 SQLT = {"text": "TEXT", "date": "TEXT", "int": "INTEGER", "num": "REAL", "json": "TEXT"}
 REFS = {"items": [("posts", "item_id", "delete"), ("tasks", "item_id", "null"), ("leads", "item_id", "null")],
         "campaigns": [("items", "campaign_id", "null"), ("leads", "campaign_id", "null")],
-        "shoots": [("items", "shoot_id", "null")]}
+        "shoots": [("items", "shoot_id", "null")], "leads": [("orders", "lead_id", "null")]}
 WRITE_TABLES = set(SPEC)
 
 
@@ -84,6 +89,7 @@ def init():
         con.execute("CREATE INDEX IF NOT EXISTS posts_item ON posts(item_id)")
         con.execute("CREATE INDEX IF NOT EXISTS items_stage ON items(stage)")
         con.execute("CREATE INDEX IF NOT EXISTS tasks_due ON tasks(status, due)")
+        con.execute("CREATE INDEX IF NOT EXISTS orders_day ON orders(status, day)")
     if store.get("snippets_seeded") is None:
         for kind, name, text in pb.STARTER_SNIPPETS:
             save("snippets", {"kind": kind, "name": name, "text": text})
@@ -235,6 +241,14 @@ def _before(t, vals, old, con):
                 vals["at"] = stamp
         elif "status" in vals and vals["status"] != "posted":
             vals["posted_at"] = None
+    if t == "orders":
+        if vals.get("status") == "paid" and not (old or {}).get("paid_at"):
+            vals["paid_at"] = stamp
+        elif "status" in vals and vals["status"] != "paid":
+            vals["paid_at"] = None
+        m = {**(old or {}), **vals}
+        if ("qty" in vals or "unit" in vals) and m.get("qty") and m.get("unit") in ("pallet", "roll") and "sqft" not in vals:
+            vals["sqft"] = round(m["qty"] * unit_sqft(m["unit"]))
     if t == "tasks":
         if vals.get("status") == "done" and (old or {}).get("status") != "done":
             vals["done_at"] = stamp
@@ -247,6 +261,10 @@ def _after(t, rid, vals, old, con):
         _sync_item_stage(con, get("posts", rid, con)["item_id"])
         if old and old["item_id"] != vals.get("item_id", old["item_id"]):
             _sync_item_stage(con, old["item_id"])
+    if t == "orders" and vals.get("status") in pb.ORDER_ACTIVE + ("delivered", "paid"):
+        o = get("orders", rid, con)
+        if o.get("lead_id"):
+            con.execute("UPDATE leads SET status='won', value=COALESCE(value, ?) WHERE id=? AND status!='won'", (o.get("price"), o["lead_id"]))
     if t == "tasks" and vals.get("status") == "done" and (old or {}).get("status") != "done":
         task = get("tasks", rid, con)
         if task.get("repeat_days"):
@@ -393,6 +411,11 @@ def calendar(start: date, end: date):
             ev.append({"type": "due", "id": r["id"], "item_id": r["id"], "day": r["due"], "title": r["title"], "kind": r["kind"], "stage": r["stage"]})
         for r in con.execute("SELECT id, title, due, area FROM tasks WHERE due BETWEEN ? AND ? AND status!='done'", (s, e)):
             ev.append({"type": "task", "id": r["id"], "day": r["due"], "title": r["title"], "area": r["area"]})
+        for r in con.execute("SELECT id, customer, day, time, city, address, grass, sqft, service, status FROM orders "
+                             "WHERE day BETWEEN ? AND ? AND status NOT IN ('quote','cancelled')", (s, e)):
+            ev.append({"type": "order", "id": r["id"], "day": r["day"], "time": r["time"], "status": r["status"], "service": r["service"],
+                       "title": f"{r['customer']}: {_sqft_txt(r['sqft'])}{r['grass'] or ''}".strip(),
+                       "location": ", ".join(x for x in (r["address"], r["city"]) if x)})
         for r in con.execute("SELECT id, name, renews FROM systems WHERE renews BETWEEN ? AND ? AND status='active'", (s, e)):
             ev.append({"type": "renewal", "id": r["id"], "day": r["renews"], "title": f"{r['name']} renews"})
         camps = [dict(r) for r in con.execute("SELECT id, name, color, start, end, status FROM campaigns "
@@ -431,6 +454,8 @@ def ics(public_url=""):
             summary = f"Due: {e['title']}"
         elif e["type"] == "task":
             summary = f"{e['area'] or 'Task'}: {e['title']}"
+        elif e["type"] == "order":
+            summary = f"{dict(pb.SERVICES).get(e['service'], 'Order').split(' ')[0]}: {e['title']}"
         else:
             summary = e["title"]
         d = e["day"].replace("-", "")
@@ -501,6 +526,11 @@ def summary():
         leads = q("SELECT source, COUNT(*) n, SUM(CASE WHEN status='won' THEN COALESCE(value,0) ELSE 0 END) won FROM leads "
                   "WHERE substr(day,1,7)=? GROUP BY source ORDER BY n DESC", month)
         open_leads = q("SELECT COUNT(*) n FROM leads WHERE status IN ('new','quoted')")[0]["n"]
+        orders_next = q("SELECT id, customer, day, time, city, grass, sqft, service, status FROM orders WHERE status IN ('booked','cut','out') "
+                        "AND (day IS NULL OR day<=?) ORDER BY day IS NULL, day, time LIMIT 12", (t + timedelta(days=7)).isoformat())
+        orders_late = [o for o in orders_next if o["day"] and o["day"] < ts]
+        quotes = q("SELECT COUNT(*) n FROM orders WHERE status='quote'")[0]["n"]
+        unpaid = q("SELECT COUNT(*) n, SUM(COALESCE(price,0)-COALESCE(deposit,0)) amt FROM orders WHERE status='delivered'")[0]
     goals = post_goals()
     done = {r["platform"]: r["n"] for r in done_week}
     by_platform = [{"platform": p, "label": labels[p], "done": done.get(p, 0), "goal": g} for p, g in goals.items()]
@@ -516,6 +546,9 @@ def summary():
         "renewals": renewals, "expiring": expiring,
         "counts": {k: counts.get(k, 0) for k in pb.STAGE_KEYS},
         "leads": {"month": leads, "total": sum(r["n"] for r in leads), "open": open_leads},
+        "orders": {"next": orders_next, "late": len(orders_late), "quotes": quotes,
+                   "week_sqft": round(sum(o["sqft"] or 0 for o in orders_next if o["day"] and ts <= o["day"])),
+                   "unpaid": unpaid["n"], "unpaid_amt": round(unpaid["amt"] or 0, 2)},
     }
 
 
@@ -604,3 +637,79 @@ def import_all(data: dict):
 
 def people():
     return [u["name"] or u["username"] for u in store.list_users()]
+
+
+# ---------------------------------------------------------------- orders: pricing + quote calculator
+
+def _sqft_txt(n):
+    return f"{int(n):,} sq ft " if n else ""
+
+
+def pricing() -> dict:
+    p = {**pb.DEFAULT_PRICING, **(store.get("pricing") or {})}
+    p["price"] = {g: float((p.get("price") or {}).get(g) or 0) for g in pb.GRASSES}
+    return p
+
+
+def save_pricing(b: dict) -> dict:
+    p = pricing()
+    num = lambda v, lo=0, hi=1e6: max(lo, min(hi, float(str(v).replace("$", "").replace(",", "") or 0)))
+    try:
+        for k in ("pallet_sqft", "roll_sqft"):
+            if k in b:
+                p[k] = num(b[k], 1, 20000)
+        for k in ("delivery_base", "per_mile", "free_miles", "install_sqft", "tax_pct"):
+            if k in b:
+                p[k] = num(b[k], 0, 100000)
+        if isinstance(b.get("price"), dict):
+            for g in pb.GRASSES:
+                if g in b["price"]:
+                    p["price"][g] = num(b["price"][g], 0, 100)
+    except ValueError:
+        raise ValueError("Pricing should be numbers")
+    store.put("pricing", p)
+    return p
+
+
+def unit_sqft(unit: str) -> float:
+    p = pricing()
+    return {"pallet": p["pallet_sqft"], "roll": p["roll_sqft"]}.get(unit, 1)
+
+
+def quote(b: dict) -> dict:
+    """Price an order from Settings -> Pricing. Returns line items so the customer can see the math."""
+    p = pricing()
+    unit = b.get("unit") or "pallet"
+    grass = b.get("grass") or "Bermuda"
+    try:
+        qty = float(b.get("qty") or 0)
+        sqft = float(b.get("sqft") or 0)
+        miles = float(b.get("miles") or 0)
+    except (TypeError, ValueError):
+        raise ValueError("Quantity, square feet and miles should be numbers")
+    if unit in ("pallet", "roll"):
+        if not qty and sqft:            # they know the yard size: round up to whole pallets/rolls
+            per = unit_sqft(unit)
+            qty = -(-sqft // per) if sqft else 0
+        sqft = qty * unit_sqft(unit)
+    if sqft <= 0:
+        raise ValueError("Enter square feet or how many pallets/rolls")
+    lines = []
+    rate = p["price"].get(grass, 0)
+    label = {"pallet": f"{int(qty)} pallet{'s' if qty != 1 else ''}", "roll": f"{int(qty)} big roll{'s' if qty != 1 else ''}"}.get(unit, "")
+    lines.append({"label": f"{grass} sod, {int(sqft):,} sq ft" + (f" ({label})" if label else ""), "amount": round(sqft * rate, 2)})
+    service = b.get("service") or "delivery"
+    if service in ("delivery", "install"):
+        billable = max(0.0, miles - p["free_miles"])
+        amt = p["delivery_base"] + billable * p["per_mile"]
+        lines.append({"label": f"Delivery, {miles:g} mi" if miles else "Delivery", "amount": round(amt, 2)})
+    if service == "install":
+        lines.append({"label": "Installation", "amount": round(sqft * p["install_sqft"], 2)})
+    sub = round(sum(x["amount"] for x in lines), 2)
+    tax = round(sub * p["tax_pct"] / 100, 2) if p["tax_pct"] else 0
+    if tax:
+        lines.append({"label": f"Tax {p['tax_pct']:g}%", "amount": tax})
+    missing = [g for g in [grass] if not rate] + (["delivery"] if service != "pickup" and not (p["delivery_base"] or p["per_mile"]) else []) \
+        + (["install"] if service == "install" and not p["install_sqft"] else [])
+    return {"sqft": round(sqft), "qty": qty if unit != "sqft" else None, "lines": lines, "total": round(sub + tax, 2),
+            "over_150": miles > 150, "missing": missing}

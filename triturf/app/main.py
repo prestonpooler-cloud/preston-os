@@ -28,9 +28,9 @@ STATIC = HERE / "static"
 COOKIE = "triturf_session"
 OPEN_PATHS = {"/api/auth", "/api/login", "/api/setup", "/api/hub/health"}
 TOKEN_PATHS = {"/api/hub/today", "/api/hub/manifest", "/api/hub/actions/add_idea", "/api/hub/actions/add_task"}
-SELF_PATHS = {"/api/logout", "/api/password"}       # any signed-in user, even a viewer, may POST these
+SELF_PATHS = {"/api/logout", "/api/password", "/api/quote"}       # any signed-in user, even a viewer, may POST these
 HUB_TOKEN = os.environ.get("HUB_TOKEN", "")
-TABLES = {"posts", "shoots", "campaigns", "tasks", "systems", "assets", "snippets", "leads", "items"}
+TABLES = {"posts", "shoots", "campaigns", "tasks", "systems", "assets", "snippets", "leads", "items", "orders"}
 
 app = FastAPI(title="Preston OS Tri Turf", version=VERSION, docs_url=None, redoc_url=None)
 
@@ -232,6 +232,7 @@ def meta(request: Request):
             "pillars": pb.PILLARS, "products": pb.PRODUCTS, "task_areas": pb.TASK_AREAS, "task_status": pb.TASK_STATUS,
             "system_kinds": pb.SYSTEM_KINDS, "asset_kinds": pb.ASSET_KINDS, "snippet_kinds": pb.SNIPPET_KINDS,
             "lead_sources": pb.LEAD_SOURCES, "lead_status": pb.LEAD_STATUS, "post_goals": turf.post_goals(),
+            "grasses": pb.GRASSES, "order_status": pb.ORDER_STATUS, "services": pb.SERVICES, "units": pb.UNITS, "pricing": turf.pricing(),
             "brand": store.get("brand") or {}, "jack": bool(jack.config()["url"]), "today": turf.today().isoformat()}
 
 
@@ -382,12 +383,17 @@ def _origin(request):
     return f"{scheme}://{host}"
 
 
+@app.post("/api/quote")
+async def make_quote(req: Request):
+    return guard(turf.quote, await body(req))
+
+
 @app.get("/api/settings")
 def get_settings(request: Request):
     out = {"version": VERSION, "brand": store.get("brand") or {}, "post_goals": turf.post_goals(),
            **jack.config(), "from_env": sorted(k for k, env in {"ai_url": "AI_URL", "ai_model": "AI_MODEL", "public_url": "PUBLIC_URL"}.items() if os.environ.get(env)),
            "default_gear": store.get("default_gear") or pb.DEFAULT_GEAR, "hub_token_set": bool(HUB_TOKEN),
-           "public_url": store.conf("public_url", "PUBLIC_URL", "")}
+           "public_url": store.conf("public_url", "PUBLIC_URL", ""), "pricing": turf.pricing()}
     if request.state.user["role"] == "admin":
         out["ics_url"] = f"{_origin(request)}/cal/{_feed_token()}.ics"
     return out
@@ -412,6 +418,8 @@ async def save_settings(req: Request):
             store.put(k, str(b[k] or "").strip().rstrip("/") or None)
     if "default_gear" in b and isinstance(b["default_gear"], list):
         store.put("default_gear", [str(x).strip()[:80] for x in b["default_gear"] if str(x).strip()][:40])
+    if isinstance(b.get("pricing"), dict):
+        guard(turf.save_pricing, b["pricing"])
     if b.get("rotate_ics"):
         _feed_token(rotate=True)
     return get_settings(req)
@@ -431,7 +439,7 @@ def ics_feed(token: str, request: Request):
 ORDER = {"tasks": "status='done', due IS NULL, due, priority DESC, id", "shoots": "day DESC, time",
          "campaigns": "status='done', COALESCE(start,'9999') DESC", "systems": "status!='active', renews IS NULL, renews, name",
          "assets": "kind, name", "snippets": "kind, name", "leads": "day DESC, id DESC", "posts": "at DESC",
-         "items": "id DESC"}
+         "items": "id DESC", "orders": "status IN ('delivered','paid','cancelled'), status='quote', day IS NULL, day, time"}
 
 
 def _table(t):

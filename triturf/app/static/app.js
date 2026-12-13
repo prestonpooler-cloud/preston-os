@@ -3,6 +3,7 @@
 
 // ------------------------------------------------------------------ icons
 const P = {
+  truck: '<path d="M3 6h11v10H3zM14 9h4l3 3v4h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
   grid: '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/>',
   sprout: '<path d="M12 21v-9"/><path d="M12 12c0-4-3-7-8-7 0 4 3 7 8 7z"/><path d="M12 14c0-4 3-7 8-7 0 4-3 7-8 7z"/>',
   film: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
@@ -264,6 +265,7 @@ function viewToday() {
       <div class="tile-head">${ico("clock")} Needs attention<span class="spacer"></span>${attention.length ? `<span class="tag ${s.posts_late.length + s.overdue.length ? "bad" : "warn"}">${attention.length}</span>` : ""}</div>
       ${attention.length ? `<div class="list">${attention.slice(0, 8).join("")}</div>${attention.length > 8 ? `<div class="note">+${attention.length - 8} more</div>` : ""}` : `<div class="empty">Nothing late. You're caught up.</div>`}
     </section>
+    ${ordersTile(s.orders)}
     <section class="tile w2 w2d w3l">
       <div class="tile-head">${ico("calendar")} Posting today</div>
       ${s.posts_today.length ? `<div class="list">${s.posts_today.map((p) => postRow(p)).join("")}</div>` : `<div class="empty">Nothing scheduled today.${s.posts_next.length ? "" : ` <button data-act="quick">Plan something</button>`}</div>`}
@@ -293,6 +295,15 @@ function viewToday() {
     </section>
   </div>
   ${insightsBlock(s.insights)}`;
+}
+
+function ordersTile(o) {
+  if (!o) return "";
+  const dated = o.next.filter((x) => x.day);
+  if (!dated.length && !o.quotes && !o.unpaid) return "";
+  return `<section class="tile w2 w2d w3l"><div class="tile-head">${ico("truck")} Deliveries<span class="spacer"></span><a class="linkish" href="#work" data-act="seg-jump" data-arg="work" data-do="orders">Orders</a></div>
+    ${dated.length ? `<div class="list">${dated.slice(0, 5).map(orderRow).join("")}</div>` : `<div class="empty">Nothing booked for the next 7 days.</div>`}
+    <div class="note">${[o.week_sqft ? `${sqftTxt(o.week_sqft)} this week` : "", o.quotes ? plural(o.quotes, "open quote") : "", o.unpaid ? `<span class="bad">${o.unpaid} unpaid (${money(o.unpaid_amt)})</span>` : ""].filter(Boolean).join(" · ")}</div></section>`;
 }
 
 const pipelineBars = (c) => {
@@ -419,13 +430,13 @@ function viewCal() {
   }
   const sel = (byDay[S.calSel] || []).sort((a, b) => (a.time || "99").localeCompare(b.time || "99"));
   const camps = (c?.campaigns || []);
-  return head("Calendar", season ? `${esc(season.title)}` : "Posts, shoots, due dates and renewals",
+  return head("Calendar", season ? `${esc(season.title)}` : "Posts, shoots, deliveries, due dates and renewals",
     `<button class="round" data-act="cal-feed" aria-label="Subscribe">${ico("link")}</button>`) + `
   <div class="calhead"><button class="round" data-act="cal-move" data-arg="-1" aria-label="Previous month">${ico("left")}</button><h2>${label}</h2>
     <button class="round" data-act="cal-move" data-arg="1" aria-label="Next month">${ico("right")}</button></div>
   ${camps.length ? `<div class="campbar">${camps.map((x) => `<span style="border-left-color:${esc(x.color || "var(--accent)")}">${esc(x.name)}</span>`).join("")}</div>` : ""}
   <div class="month">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => `<div class="dow">${d}</div>`).join("")}${cells.join("")}</div>
-  <div class="legend"><span><i class="ev-post"></i>Post</span><span><i class="ev-done"></i>Posted</span><span><i class="ev-shoot"></i>Shoot</span><span><i class="ev-due"></i>Due</span><span><i class="ev-task"></i>Task</span><span><i class="ev-renewal"></i>Renewal</span></div>
+  <div class="legend"><span><i class="ev-post"></i>Post</span><span><i class="ev-done"></i>Posted</span><span><i class="ev-shoot"></i>Shoot</span><span><i class="ev-due"></i>Due</span><span><i class="ev-task"></i>Task</span><span><i class="ev-renewal"></i>Renewal</span><span><i class="ev-order"></i>Delivery</span></div>
   <div class="section-label">${dayLabel(S.calSel)}${daysFrom(S.calSel) > 6 || daysFrom(S.calSel) < -1 ? "" : `, ${parseDay(S.calSel).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`}
     <button class="w-only" data-act="new-item" data-do="slot" data-arg="${S.calSel}">${ico("plus")} Post this day</button></div>
   <div class="grid"><section class="tile w2 w4d">${sel.length ? `<div class="list">${sel.map(calRow).join("")}</div>` : `<div class="empty">Nothing on this day.</div>`}</section>
@@ -438,14 +449,93 @@ function calRow(e) {
   if (e.type === "shoot") return `<button class="li" data-act="shoot" data-arg="${e.id}" style="width:100%;text-align:left"><div class="bubble" style="width:30px;height:30px">${ico("camera")}</div><div class="grow"><div class="name">${esc(e.title)}</div><div class="sub">${["Shoot", tm, e.location].filter(Boolean).map(esc).join(" · ")}</div></div>${ico("chev")}</button>`;
   if (e.type === "due") return `<button class="li" data-act="item" data-arg="${e.item_id}" style="width:100%;text-align:left"><div class="bubble" style="width:30px;height:30px">${ico(KIND_ICO[e.kind] || "film")}</div><div class="grow"><div class="name">${esc(e.title)}</div><div class="sub">Due · ${esc(stageLabel(e.stage))}</div></div>${ico("chev")}</button>`;
   if (e.type === "task") return `<button class="li" data-act="task" data-arg="${e.id}" style="width:100%;text-align:left"><div class="bubble" style="width:30px;height:30px">${ico("checks")}</div><div class="grow"><div class="name">${esc(e.title)}</div><div class="sub">${esc(e.area || "Task")}</div></div>${ico("chev")}</button>`;
+  if (e.type === "order") return `<button class="li" data-act="order" data-arg="${e.id}" style="width:100%;text-align:left"><div class="bubble" style="width:30px;height:30px">${ico("truck")}</div><div class="grow"><div class="name">${esc(e.title)}</div><div class="sub">${[svcShort[e.service], tm, e.location, ordLabel(e.status)].filter(Boolean).map(esc).join(" · ")}</div></div>${ico("chev")}</button>`;
   return `<button class="li" data-act="system" data-arg="${e.id}" style="width:100%;text-align:left"><div class="bubble" style="width:30px;height:30px">${ico("refresh")}</div><div class="grow"><div class="name">${esc(e.title)}</div></div>${ico("chev")}</button>`;
 }
 
 // ------------------------------------------------------------------ Work
 function viewWork() {
-  const sub = { tasks: "IT, marketing, website and equipment to-dos", leads: "Who called and how they heard about you", systems: "Accounts, domains, software and devices" }[S.seg.work];
-  return head("Work", sub) + segbar("work", [["tasks", "Tasks"], ["leads", "Leads"], ["systems", "Systems"]]) +
-    ({ tasks: viewTasks, leads: viewLeads, systems: viewSystems }[S.seg.work])();
+  const sub = { orders: "Sod orders, quotes and the delivery schedule", tasks: "IT, marketing, website and equipment to-dos", leads: "Who called and how they heard about you", systems: "Accounts, domains, software and devices" }[S.seg.work];
+  return head("Work", sub) + segbar("work", [["orders", "Orders"], ["tasks", "Tasks"], ["leads", "Leads"], ["systems", "Systems"]]) +
+    ({ orders: viewOrders, tasks: viewTasks, leads: viewLeads, systems: viewSystems }[S.seg.work] || viewTasks)();
+}
+
+// ---------------- orders + deliveries
+const ordLabel = (k) => (S.meta.order_status || []).find((x) => x[0] === k)?.[1] || k;
+const svcShort = { pickup: "Pickup", delivery: "Delivery", install: "Install" };
+const sqftTxt = (n) => n ? `${Math.round(n).toLocaleString("en-US")} sq ft` : "";
+const ordTag = (st) => `<span class="tag ${st === "paid" ? "good" : st === "cancelled" ? "muted" : st === "quote" ? "warn" : st === "delivered" ? "bad" : "blue"}">${esc(st === "delivered" ? "Unpaid" : ordLabel(st))}</span>`;
+const orderRow = (o) => `<button class="li" data-act="order" data-arg="${o.id}" style="width:100%;text-align:left">
+  ${o.day ? (() => { const d = parseDay(o.day); return `<div class="datebox"><small>${d.toLocaleDateString("en-US", { month: "short" })}</small><b>${d.getDate()}</b></div>`; })() : `<div class="bubble" style="width:30px;height:30px">${ico("truck")}</div>`}
+  <div class="grow"><div class="name">${esc(o.customer)}</div><div class="sub">${[o.day ? dayLabel(o.day) + (o.time ? " " + timeLabel(o.time) : "") : "", sqftTxt(o.sqft), o.grass, svcShort[o.service], o.city].filter(Boolean).map(esc).join(" · ")}</div></div>
+  ${o.price ? `<div class="amt">${money(o.price)}</div>` : ""}${ordTag(o.status)}</button>`;
+
+function viewOrders() {
+  const rows = S.lists.orders;
+  if (!rows) return `<div class="grid">${skel()}</div>`;
+  const t = todayStr(), wk = ymd(addDays(new Date(), 7));
+  const active = rows.filter((o) => ["booked", "cut", "out"].includes(o.status));
+  const week = active.filter((o) => o.day && o.day >= t && o.day <= wk);
+  const groups = [
+    ["Past due", active.filter((o) => o.day && o.day < t), "bad"],
+    ["Next 7 days", week],
+    ["Later", active.filter((o) => o.day > wk)],
+    ["No date yet", active.filter((o) => !o.day)],
+    ["Quotes", rows.filter((o) => o.status === "quote")],
+    ["Delivered, not paid", rows.filter((o) => o.status === "delivered")],
+    ["Paid lately", rows.filter((o) => o.status === "paid").sort((a, b) => (b.paid_at || "").localeCompare(a.paid_at || "")).slice(0, 15)],
+  ].filter(([, l]) => l.length);
+  const unpaid = rows.filter((o) => o.status === "delivered").reduce((a, o) => a + (o.price || 0) - (o.deposit || 0), 0);
+  return `<div class="grid">
+    <section class="tile hero w2 w4d"><div class="tile-head">${ico("truck")} Next 7 days<span class="spacer"></span>
+      <button class="btn ghost sm w-only" data-act="quote-calc">${ico("dollar")} Quote</button><button class="btn sm w-only" data-act="new-order">${ico("plus")} Order</button></div>
+      <div class="stat3"><div><b class="num">${week.length}</b><small>jobs</small></div><div><b class="num">${week.reduce((a, o) => a + (o.sqft || 0), 0).toLocaleString("en-US")}</b><small>sq ft to cut</small></div>
+        <div><b class="num">${money(unpaid) || "$0"}</b><small>unpaid</small></div></div>
+      ${!S.meta.pricing?.price || !Object.values(S.meta.pricing.price).some(Number) ? `<div class="note" style="margin-top:8px">Put your prices in <button class="linkish" data-act="settings" data-arg="pricing">Settings → Pricing</button> and the quote button does the math.</div>` : ""}</section>
+    ${groups.length ? groups.map(([g, l, c]) => `<section class="tile w2 w4d"><div class="tile-head">${c ? `<span class="${c}">${g}</span>` : g}<span class="spacer"></span><span class="muted">${l.length}</span></div>
+      <div class="list">${l.map(orderRow).join("")}</div></section>`).join("") : `<section class="tile w2 w4d"><div class="empty">No orders yet. Add one when somebody calls, or turn a lead into an order from its page.</div></section>`}
+  </div>`;
+}
+
+const newOrder = (pre = {}) => simpleNew("orders", "New order", `
+  <input class="field" name="customer" placeholder="Customer name" required autofocus value="${esc(pre.customer || "")}">
+  <div class="grid2"><div>${lbl("Phone")}<input class="field" name="phone" inputmode="tel" value="${esc(pre.phone || "")}"></div><div>${lbl("Town")}<input class="field" name="city" value="${esc(pre.city || "")}"></div></div>
+  <div class="grid2"><div>${lbl("Grass")}<select class="field" name="grass">${opts(S.meta.grasses, pre.grass || "Bermuda")}</select></div>
+    <div>${lbl("Service")}<select class="field" name="service">${opts(S.meta.services, "delivery")}</select></div>
+    <div>${lbl("Sold by")}<select class="field" name="unit">${opts(S.meta.units, "pallet")}</select></div><div>${lbl("How many")}<input class="field" name="qty" inputmode="decimal"></div>
+    <div>${lbl("Day")}<input class="field" type="date" name="day"></div><div>${lbl("Status")}<select class="field" name="status">${opts(S.meta.order_status.filter(([k]) => ["quote", "booked"].includes(k)), "booked")}</select></div></div>
+  ${pre.sqft ? `<input type="hidden" name="sqft" value="${pre.sqft}">` : ""}${pre.lead_id ? `<input type="hidden" name="lead_id" value="${pre.lead_id}">` : ""}`, (r) => { refresh(); openOrder(r.id); });
+
+function openOrder(id) { editSimple("orders", id, orderSheet); }
+const orderSheet = (o) => sheetHead("Order", [o.day ? dayLabel(o.day) : "No day yet", sqftTxt(o.sqft)].filter(Boolean).join(" · ")) + `
+  <input class="field" data-f="customer" value="${esc(o.customer)}" style="font-size:18px;font-weight:650" ${D}>
+  <div class="seg scroll" style="width:100%;margin-top:12px">${S.meta.order_status.map(([k, lb]) => `<button class="${o.status === k ? "on" : ""}" data-act="setf" data-f="status" data-arg="${k}" ${D}>${lb}</button>`).join("")}</div>
+  <div class="grid2"><div>${lbl("Grass")}${sel("grass", S.meta.grasses, o.grass)}</div><div>${lbl("Service")}${sel("service", S.meta.services, o.service)}</div>
+    <div>${lbl("Sold by")}${sel("unit", S.meta.units, o.unit)}</div><div>${lbl(o.unit === "sqft" ? "Square feet" : "How many")}${o.unit === "sqft" ? inp("sqft", o.sqft, 'inputmode="numeric"') : inp("qty", o.qty, 'inputmode="decimal"')}</div>
+    <div>${lbl("Day")}${inp("day", o.day, 'type="date"')}</div><div>${lbl("Time")}${inp("time", o.time, 'type="time"')}</div>
+    <div>${lbl("Phone")}${inp("phone", o.phone, 'inputmode="tel"')}</div><div>${lbl("Crew / truck")}${inp("crew", o.crew)}</div></div>
+  ${lbl("Address")}${inp("address", o.address)}
+  <div class="grid2"><div>${lbl("Town")}${inp("city", o.city)}</div><div>${lbl("Miles from the farm")}${inp("miles", o.miles, 'inputmode="decimal"')}</div>
+    <div>${lbl("Price")}${inp("price", o.price, 'inputmode="decimal" placeholder="$"')}</div><div>${lbl("Deposit paid")}${inp("deposit", o.deposit, 'inputmode="decimal" placeholder="$"')}</div></div>
+  ${D ? "" : `<button class="btn ghost sm" data-act="order-quote" style="margin-top:12px">${ico("dollar")} Price it from my rates</button>`}<div id="quote-out"></div>
+  ${lbl("Notes")}${area("notes", o.notes, 'rows="3" placeholder="Gate code, where to drop pallets, irrigation..."')}
+  <div class="row2" style="margin-top:10px;flex-wrap:wrap">${o.phone ? `<a class="btn ghost sm" href="tel:${esc(o.phone.replace(/[^\d+]/g, ""))}">${ico("phone")} Call</a><a class="btn ghost sm" href="sms:${esc(o.phone.replace(/[^\d+]/g, ""))}">Text</a>` : ""}
+    ${o.address ? `<a class="btn ghost sm" href="https://maps.apple.com/?daddr=${encodeURIComponent([o.address, o.city, "TN"].filter(Boolean).join(", "))}" target="_blank" rel="noopener">${ico("pin")} Directions</a>` : ""}
+    ${o.lead_id ? `<button class="btn ghost sm" data-act="lead" data-arg="${o.lead_id}">Lead</button>` : ""}</div>
+  <div class="row2 w-only" style="margin-top:18px"><button class="btn danger sm" data-act="del" data-arg="orders">${ico("trash")} Delete</button></div>`;
+
+function quoteBox(q) {
+  return `<div class="group" style="margin-top:10px;padding:10px 14px">${q.lines.map((l) => `<div class="li"><div class="grow">${esc(l.label)}</div><div class="amt">${money(l.amount)}</div></div>`).join("")}
+    <div class="li"><div class="grow"><b>Total</b></div><div class="amt"><b>${"$" + q.total.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></div></div>
+    ${q.missing.length ? `<div class="note bad">No rate set for ${esc(q.missing.join(", "))} yet (Settings → Pricing).</div>` : ""}${q.over_150 ? `<div class="note">That's past the usual 150-mile delivery range.</div>` : ""}</div>`;
+}
+
+function quoteSheet() {
+  openSheet(() => sheetHead("Quick quote", "Nothing is saved until you make it an order") + `
+    <div class="grid2"><div>${lbl("Grass")}<select class="field" id="qq-grass">${opts(S.meta.grasses, "Bermuda")}</select></div><div>${lbl("Service")}<select class="field" id="qq-service">${opts(S.meta.services, "delivery")}</select></div>
+      <div>${lbl("Yard size (sq ft)")}<input class="field" id="qq-sqft" inputmode="numeric" placeholder="e.g. 3000"></div><div>${lbl("Round up to")}<select class="field" id="qq-unit">${opts(S.meta.units, "pallet")}</select></div>
+      <div>${lbl("Miles from the farm")}<input class="field" id="qq-miles" inputmode="decimal"></div></div>
+    <button class="btn block" data-act="qq-go" style="margin-top:12px">Price it</button><div id="quote-out"></div>`, false);
 }
 
 function viewTasks() {
@@ -582,7 +672,7 @@ async function editRecord(t, id, renderFn, path) {
 async function reloadSheet() {
   if (!S.sheet) return;
   const { t, id } = S.sheet;
-  try { S.sheet.data = await api(t === "items" ? `/api/items/${id}` : t === "shoots" ? `/api/shoots/${id}` : `/api/${t}/${id}`); S.sheetRender && S.sheetRender(); } catch (e) { toast(e.message); }
+  try { S.sheet.data = S.sheet.simple ? await getRow(t, id) : await api(t === "items" ? `/api/items/${id}` : `/api/shoots/${id}`); S.sheetRender && S.sheetRender(); } catch (e) { toast(e.message); }
 }
 
 // generic GET for one row of a simple table: the list endpoint already has it
@@ -810,6 +900,7 @@ const leadSheet = (l) => sheetHead("Lead", dayLabel(l.day)) + `
     <div>${lbl("Date")}${inp("day", l.day, 'type="date"')}</div><div>${lbl("Campaign")}${sel("campaign_id", (S.lists.campaigns || []).map((c) => [c.id, c.name]), l.campaign_id, "None")}</div></div>
   ${lbl("Notes")}${area("notes", l.notes, 'rows="3"')}
   ${l.contact && /\d{7,}/.test(l.contact.replace(/\D/g, "")) ? `<a class="btn ghost sm" href="tel:${esc(l.contact.replace(/[^\d+]/g, ""))}" style="margin-top:10px">${ico("phone")} Call</a>` : ""}
+  ${D ? "" : `<button class="btn ghost sm" data-act="order-from-lead" style="margin-top:10px">${ico("truck")} Make it an order</button>`}
   <div class="row2 w-only" style="margin-top:18px"><button class="btn danger sm" data-act="del" data-arg="leads">${ico("trash")} Delete</button></div>`;
 function openSystem(id) { editSimple("systems", id, systemSheet); }
 const systemSheet = (s) => sheetHead("System") + `
@@ -902,9 +993,16 @@ async function settingsSheet(focus) {
       <div class="row2">${admin ? `<button class="btn sm" data-act="save-ai">Save</button>` : ""}<button class="btn ghost sm" data-act="test-ai">Test</button><span id="ai-res" class="note" style="padding:0"></span></div>
       ${env.size ? `<div class="note">Grayed-out fields are set by the stack's env vars.</div>` : ""}</div></div>
 
+    ${admin ? (() => { const pr = s.pricing; const f = (k, l, ph = "") => `<div><label>${l}</label><input class="field num" id="pr-${k}" inputmode="decimal" value="${esc(pr[k] ?? "")}" placeholder="${ph}"></div>`;
+      return `<h3 class="muted" id="set-pricing" style="font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:18px 4px 8px">Pricing (for quotes)</h3>
+    <div class="group"><div class="kv" style="padding:12px 0">${S.meta.grasses.map((g) => `<div><label>${esc(g)} $/sq ft</label><input class="field num" id="pr-${g}" inputmode="decimal" value="${esc(pr.price[g] || "")}" placeholder="0.00"></div>`).join("")}
+      ${f("pallet_sqft", "Sq ft per pallet")}${f("roll_sqft", "Sq ft per big roll")}${f("delivery_base", "Delivery base $")}${f("per_mile", "$ per mile")}${f("free_miles", "Free miles")}${f("install_sqft", "Install $/sq ft")}${f("tax_pct", "Sales tax %")}</div>
+      <div class="note" style="margin-bottom:8px">Pallet and roll sizes are placeholders. Set them to what you actually cut.</div>
+      <button class="btn sm" data-act="save-pricing" style="margin-bottom:12px">Save pricing</button></div>`; })() : ""}
+
     ${admin ? `<h3 class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:18px 4px 8px">Calendar feed</h3>
     <div class="group"><div class="stack"><div class="copyline"><code>${esc(s.ics_url)}</code><button class="btn ghost sm" data-act="copy" data-arg="${esc(s.ics_url)}">${ico("copy")}</button></div>
-      <div class="note">Subscribe in Apple Calendar (File → New Calendar Subscription) or Google Calendar (Other calendars → From URL), or paste it into the hub's calendar list. Posts, shoots, due dates, tasks and renewals show up. Works on your LAN and Tailscale.</div>
+      <div class="note">Subscribe in Apple Calendar (File → New Calendar Subscription) or Google Calendar (Other calendars → From URL), or paste it into the hub's calendar list. Posts, shoots, deliveries, due dates, tasks and renewals show up. Works on your LAN and Tailscale.</div>
       <button class="btn ghost sm" data-act="rotate-ics" style="align-self:flex-start">New link (old one stops working)</button></div></div>
 
     <h3 class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:18px 4px 8px">Default gear for new shoots</h3>
@@ -914,7 +1012,7 @@ async function settingsSheet(focus) {
     <h3 class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:18px 4px 8px">Data</h3>
     <div class="group"><div class="stack">
       <a class="btn ghost sm" href="/api/export" style="align-self:flex-start">${ico("download")} Download everything (JSON)</a>
-      <div class="chips">${["items", "posts", "tasks", "leads", "systems", "assets"].map((t) => `<a class="chip" href="/api/export/${t}.csv">${t}.csv</a>`).join("")}</div>
+      <div class="chips">${["orders", "items", "posts", "tasks", "leads", "systems", "assets"].map((t) => `<a class="chip" href="/api/export/${t}.csv">${t}.csv</a>`).join("")}</div>
       ${admin ? `<label class="btn ghost sm" style="align-self:flex-start">${ico("refresh")} Restore from a JSON export<input type="file" accept="application/json" id="import-file" hidden></label>
       <div class="note">Restoring replaces all content, tasks, leads and the library. Logins and settings stay. The nightly stack backup covers this too.</div>` : ""}</div></div>
 
@@ -951,7 +1049,7 @@ async function onChange(e) {
   if (el.dataset.f && S.sheet) {
     let v = el.value;
     if (["priority", "mfa", "repeat_days", "campaign_id"].includes(el.dataset.f)) v = v === "" ? null : Number(v);
-    const structural = ["kind", "status", "repeat_days", "stage", "campaign_id"].includes(el.dataset.f);
+    const structural = ["kind", "status", "repeat_days", "stage", "campaign_id", "unit", "qty", "day"].includes(el.dataset.f);
     await saveField(el.dataset.f, v);
     if (structural) { await reloadSheet(); }
     return;
@@ -1001,7 +1099,35 @@ async function onClick(e) {
       case "item": closeSheet(true); return openItem(Number(arg));
       case "shoot": closeSheet(true); return openShoot(Number(arg));
       case "task": closeSheet(true); return openTask(Number(arg));
-      case "lead": return openLead(Number(arg));
+      case "lead": closeSheet(true); return openLead(Number(arg));
+      case "order": closeSheet(true); return openOrder(Number(arg));
+      case "new-order": closeSheet(true); return newOrder();
+      case "quote-calc": return quoteSheet();
+      case "qq-go": case "order-quote": {
+        const b = act === "qq-go" ? { grass: $("#qq-grass").value, service: $("#qq-service").value, sqft: $("#qq-sqft").value, unit: $("#qq-unit").value, miles: $("#qq-miles").value }
+          : S.sheet.data;
+        const q = await api("/api/quote", { body: b });
+        S.lastQuote = { ...b, ...q };
+        $("#quote-out").innerHTML = quoteBox(q) + (act === "order-quote" ? (q.missing.length ? "" : `<button class="btn sm" data-act="quote-use" style="margin-top:8px">Set price to ${money(q.total)}</button>`)
+          : `<button class="btn sm" data-act="quote-order" style="margin-top:8px">${ico("plus")} Make it an order</button>`);
+        return;
+      }
+      case "quote-use": await saveField("price", S.lastQuote.total); toast("Price set"); return reloadSheet();
+      case "quote-order": {
+        const q = S.lastQuote; closeSheet(true);
+        const r = await write("/api/orders", { customer: "New customer", grass: q.grass, service: q.service, unit: q.unit, qty: q.qty, sqft: q.sqft, miles: q.miles || null, price: q.missing.length ? null : q.total, status: "quote" });
+        refresh(); return openOrder(r.id);
+      }
+      case "order-from-lead": {
+        const l = S.sheet.data; closeSheet(true);
+        const phone = /\d{7,}/.test((l.contact || "").replace(/\D/g, "")) ? l.contact : "";
+        return newOrder({ customer: l.name, phone, city: l.city, sqft: l.sqft, lead_id: l.id, grass: S.meta.grasses.find((g) => g === l.product) });
+      }
+      case "save-pricing": {
+        const price = {}; S.meta.grasses.forEach((g) => { price[g] = $(`#pr-${g}`).value || 0; });
+        const p = { price }; ["pallet_sqft", "roll_sqft", "delivery_base", "per_mile", "free_miles", "install_sqft", "tax_pct"].forEach((k) => { p[k] = $(`#pr-${k}`).value || 0; });
+        S.settings = await write("/api/settings", { pricing: p }); S.meta = await api("/api/meta"); return toast("Pricing saved");
+      }
       case "campaign": closeSheet(true); return openCampaign(Number(arg));
       case "system": closeSheet(true); return openSystem(Number(arg));
       case "asset": return openAsset(Number(arg));

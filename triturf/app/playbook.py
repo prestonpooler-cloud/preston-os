@@ -53,6 +53,17 @@ LEAD_SOURCES = ["Facebook", "Instagram", "TikTok", "YouTube", "Google", "Website
                 "Drive-by / sign", "Nextdoor", "Other"]
 LEAD_STATUS = [("new", "New"), ("quoted", "Quoted"), ("won", "Won"), ("lost", "Lost")]
 
+# ---- orders + deliveries (1.0.1)
+GRASSES = ["Bermuda", "Zoysia", "Fescue", "Bluegrass"]
+ORDER_STATUS = [("quote", "Quote"), ("booked", "Booked"), ("cut", "Cut"), ("out", "Out for delivery"),
+                ("delivered", "Delivered"), ("paid", "Paid"), ("cancelled", "Cancelled")]
+ORDER_ACTIVE = ("booked", "cut", "out")
+SERVICES = [("pickup", "Pickup at the farm"), ("delivery", "Delivery"), ("install", "Delivery + install")]
+UNITS = [("pallet", "Pallets"), ("roll", "Big rolls"), ("sqft", "Square feet")]
+# Placeholders until Preston fills in real numbers in Settings -> Pricing. Prices start at 0 on purpose.
+DEFAULT_PRICING = {"pallet_sqft": 450, "roll_sqft": 500, "price": {g: 0 for g in GRASSES},
+                   "delivery_base": 0, "per_mile": 0, "free_miles": 0, "install_sqft": 0, "tax_pct": 0}
+
 DEFAULT_GEAR = ["Sony a1 II", "24-70mm f/2.8", "70-200mm f/2.8", "200-600mm", "Batteries charged", "Cards formatted",
                 "Drone + batteries", "Gimbal", "Mic / audio", "ND filters", "Tripod", "Release form"]
 

@@ -770,6 +770,8 @@ def summary():
                 con.execute("SELECT id FROM gym_workouts WHERE ended IS NOT NULL AND day=? ORDER BY started", (t,))]
         last = con.execute("SELECT id FROM gym_workouts WHERE ended IS NOT NULL AND day<? ORDER BY started DESC LIMIT 1", (t,)).fetchone()
         last = _workout(con, last["id"], with_prev=False) if last else None
+        since = (today() - timedelta(days=60)).isoformat()
+        wdays = [r[0] for r in con.execute("SELECT DISTINCT day FROM gym_workouts WHERE ended IS NOT NULL AND day>=? ORDER BY day", (since,))]
     slim = lambda w: w and {"id": w["id"], "name": w["name"], "day": w["day"], "started": w["started"], "minutes": w.get("minutes"),
                             "sets": w["sets_done"], "volume": w["volume"], "source": w["source"], "kcal": w["kcal"],
                             "prs": len(w["prs"]), "health_type": w["health_type"]}
@@ -779,4 +781,5 @@ def summary():
             "done_today": [slim(w) for w in done], "last": slim(last),
             "next": nxt and {"id": nxt["id"], "name": nxt["name"], "exercises": [i["name"] for i in nxt["items"]], "last": nxt["last"]},
             "has_routines": bool(nxt), **stats(), "prs": recent_prs(), "activity": act["today"],
-            "latest_weight": act["latest_weight"], "settings": settings(), "last_ingest": store.get("gym_last_ingest")}
+            "latest_weight": act["latest_weight"], "settings": settings(), "last_ingest": store.get("gym_last_ingest"),
+            "workout_days": wdays}

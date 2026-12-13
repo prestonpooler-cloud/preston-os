@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import daily, feeds, ha, reminders, store
+from . import daily, feeds, ha, habits, reminders, store
 
 HERE = Path(__file__).parent
 VERSION = (HERE / "VERSION").read_text().strip()
@@ -24,6 +24,7 @@ app = FastAPI(title="Preston OS hub", version=VERSION, docs_url=None, redoc_url=
 async def _startup():
     store.init()
     daily.init()
+    habits.init()
     app.state.reminders = asyncio.create_task(reminders.loop())
 
 
@@ -374,6 +375,72 @@ def task_del(tid: int):
 @app.post("/api/daily/tasks-clear")
 def task_clear():
     daily.clear_done()
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- habits (Daily tab + Today tile)
+
+async def _gym_sync():
+    """Check off 'gym' habits for days the gym app has a finished workout."""
+    try:
+        g = await feeds.gym()
+    except Exception:
+        return
+    if not g.get("configured") or g.get("error"):
+        return
+    days = list(g.get("workout_days") or [])
+    days += [w.get("day") for w in (g.get("done_today") or []) if w]
+    if g.get("last"):
+        days.append(g["last"].get("day"))
+    habits.sync_auto("gym", [d for d in days if d])
+
+
+@app.get("/api/habits")
+async def habits_all(archived: int = 0):
+    await _gym_sync()
+    s = habits.summary()
+    if archived:
+        s["archived"] = [h for h in habits.listing(True) if h["archived"]]
+    s["starters"] = [x["name"] for x in habits.STARTERS]
+    return s
+
+
+@app.post("/api/habits")
+async def habit_add(req: Request):
+    return {"id": _guard(habits.save, await body(req))}
+
+
+@app.post("/api/habits/starters")
+def habit_starters():
+    return {"added": habits.add_starters()}
+
+
+@app.post("/api/habits/{hid}")
+async def habit_edit(hid: int, req: Request):
+    return {"id": _guard(habits.save, await body(req), hid)}
+
+
+@app.post("/api/habits/{hid}/check")
+async def habit_check(hid: int, req: Request):
+    b = await body(req)
+    return {"count": _guard(habits.check, hid, b.get("day"), b.get("count"), bool(b.get("toggle")))}
+
+
+@app.post("/api/habits/{hid}/archive")
+async def habit_archive(hid: int, req: Request):
+    habits.archive(hid, (await body(req)).get("archived", True) is not False)
+    return {"ok": True}
+
+
+@app.post("/api/habits/{hid}/move")
+async def habit_move(hid: int, req: Request):
+    habits.move(hid, int((await body(req)).get("step") or 0))
+    return {"ok": True}
+
+
+@app.delete("/api/habits/{hid}")
+def habit_del(hid: int):
+    habits.delete(hid)
     return {"ok": True}
 
 

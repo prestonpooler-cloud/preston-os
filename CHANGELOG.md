@@ -2,6 +2,30 @@
 
 Versions are per app. Each change is a patch bump; batch them before pushing to `main` (every push rebuilds the image).
 
+## 2026-12-13 · hub v1.0.5 (habits) + Tri Turf v1.0.1 (orders) + gym v1.0.1
+
+### Hub v1.0.5: habit tracker (Daily → Habits + Today tile)
+- Habits that are every day, certain weekdays, or N times a week. Optional check-offs per day (e.g. water 8×).
+- Tap the circle to check today off. Tap a weekday letter to fix the past week. Streaks (days, or weeks for N-a-week habits), best streak and a 30-day rate.
+- "Work out" checks itself off from the gym app on any day with a finished workout (never overwrites a manual entry).
+- Starter set: Read my Bible, Pray, Work out (4×/week, from Gym), Drink water (8), Read 10 pages, Phone out of bed.
+- Habits tile on Today with a done/due count. Move up/down, archive, delete. New tables `habits`, `habit_log` (auto-created).
+
+### Tri Turf v1.0.1: orders, quotes and deliveries
+- Work → Orders: customer, phone, address, town, grass, pallets / big rolls / sq ft, pickup / delivery / delivery + install, day and time, crew/truck, miles, price, deposit, notes.
+- Status flow: Quote → Booked → Cut → Out for delivery → Delivered → Paid (or Cancelled). Groups for past due, next 7 days, later, no date, quotes, delivered-not-paid, paid lately.
+- Quote calculator from Settings → Pricing: $/sq ft per grass, sq ft per pallet and big roll, delivery base + $/mile after free miles, install $/sq ft, sales tax. Rounds a yard size up to whole pallets, flags anything past 150 miles, shows missing rates. "Price it" on an order fills the price.
+- Turn a lead into an order (marks the lead Won). Call, Text and Directions buttons on each order.
+- Deliveries tile on Today, orange delivery entries on the calendar and in the subscribed calendar feed, orders in export/CSV.
+- Fix: changing a status on a task, lead or campaign sheet no longer shows "Method Not Allowed".
+- Pricing starts at $0 and pallet/roll sizes (450/500 sq ft) are placeholders until you set your real numbers.
+
+### Hub tile
+- The Tri Turf tile now shows this week's deliveries, square footage, the next job and open quotes.
+
+### Gym v1.0.1
+- `/api/hub/today` also returns `workout_days` (last 60 days) so the hub can check off the Work out habit.
+
 ## 2026-12-13 · Tri Turf v1.0.0 (new) + hub v1.0.4
 
 ### Tri Turf content + work tracker v1.0.0 (`triturf/`, port 8104, turf.prestonpoolermedia.com)

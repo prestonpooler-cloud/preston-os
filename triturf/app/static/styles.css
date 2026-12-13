@@ -376,3 +376,9 @@ label.lbl { display: block; font-size: 12.5px; color: var(--muted); font-weight:
 .ck .box { color: transparent; }
 .stagebars .r .lab { width: 72px; color: var(--muted); flex: none; }
 .stagebars .r span.pf { width: auto; }
+
+/* ---- orders (1.0.1) */
+.ev-order { background: #f0a35b !important; }
+.lines .ev-order { color: #06120b; font-weight: 600; }
+.seg.scroll { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+.seg.scroll button { flex: none; }

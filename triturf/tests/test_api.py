@@ -171,3 +171,37 @@ def test_jack_with_fake_ollama(monkeypatch):
         assert len(c.post("/api/jack/shotlist", json={"item_id": it["id"]}).json()["shots"]) == 2
         ideas = c.post("/api/jack/ideas", json={"month": 4}).json()["ideas"]
         assert len(ideas) == 1 and ideas[0]["products"] == ["Bermuda"]
+
+
+def test_orders_and_quotes():
+    from app import turf
+    with client() as c:
+        assert c.post("/api/login", json={"username": "preston", "password": "password123"}).status_code == 200
+        q = c.post("/api/quote", json={"grass": "Zoysia", "unit": "pallet", "qty": 3, "service": "install", "miles": 40}).json()
+        assert q["sqft"] == 1350 and "Zoysia" in q["missing"] and "delivery" in q["missing"]
+        c.post("/api/settings", json={"pricing": {"price": {"Zoysia": 0.6}, "delivery_base": 50, "per_mile": 2, "free_miles": 10,
+                                                  "install_sqft": 0.35, "tax_pct": 9.75}})
+        q = c.post("/api/quote", json={"grass": "Zoysia", "unit": "pallet", "qty": 3, "service": "install", "miles": 40}).json()
+        assert not q["missing"]
+        sub = 1350 * 0.6 + 50 + 30 * 2 + 1350 * 0.35
+        assert abs(q["total"] - round(sub * 1.0975, 2)) < 0.02, q
+        q = c.post("/api/quote", json={"grass": "Bermuda", "unit": "pallet", "sqft": 1000, "service": "pickup"}).json()
+        assert q["qty"] == 3 and q["sqft"] == 1350
+        assert c.post("/api/quote", json={"unit": "sqft"}).status_code == 400
+        assert c.post("/api/settings", json={"pricing": {"per_mile": "abc"}}).status_code == 400
+        lead = c.post("/api/leads", json={"name": "Smith yard"}).json()
+        day = turf.today().isoformat()
+        o = c.post("/api/orders", json={"customer": "Smith", "grass": "Zoysia", "unit": "pallet", "qty": 2, "day": day,
+                                        "status": "booked", "lead_id": lead["id"], "price": 900}).json()
+        assert o["sqft"] == 900
+        assert [x for x in c.get("/api/leads").json()["rows"] if x["id"] == lead["id"]][0]["status"] == "won"
+        assert c.post("/api/orders", json={"customer": "X", "grass": "Rye"}).status_code == 400
+        s = c.get("/api/hub/today", headers={"Authorization": "Bearer hubtok"}).json()
+        assert s["orders"]["next"][0]["customer"] == "Smith" and s["orders"]["week_sqft"] == 900, s["orders"]
+        cal = c.get(f"/api/calendar?start={day}&end={day}").json()
+        assert any(e["type"] == "order" for e in cal["events"])
+        c.post(f"/api/orders/{o['id']}", json={"status": "paid"})
+        assert c.get("/api/orders").json()["rows"][0]["paid_at"]
+        assert "orders" in c.get("/api/export").json()
+        ics = c.get("/" + c.get("/api/settings").json()["ics_url"].split("://", 1)[1].split("/", 1)[1]).text
+        assert "Smith" in ics
