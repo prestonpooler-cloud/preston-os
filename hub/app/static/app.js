@@ -677,7 +677,12 @@ async function onClick(e) {
     }
     case "test-ha": {
       const out = $("#ha-test"); out.textContent = "Testing…";
-      const r = await api("/api/settings/test/ha", { body: {} }).catch((e) => ({ ok: false, error: e.message }));
+      const patch = { ha_url: $("#ha_url").value.trim() }; const t = $("#ha_token").value.trim(); if (t) patch.ha_token = t;
+      const r = await api("/api/settings/test/ha", { body: patch }).catch((e) => ({ ok: false, error: e.message }));
+      if (r.ok && !(S.settings.from_env || []).includes("ha_url")) {   // it works, so keep it
+        await saveSettings(patch, `Connected to ${r.location || "Home Assistant"}`);
+        return $("#set-ha")?.scrollIntoView();
+      }
       out.innerHTML = r.ok ? `<span class="ok">Connected to ${esc(r.location || "HA")} (${esc(r.version || "")})</span>` : `<span class="bad">${esc(r.error)}</span>`;
       return;
     }

@@ -225,6 +225,11 @@ def get_settings():
 @app.post("/api/settings")
 async def save_settings(req: Request):
     b = await body(req)
+    for k in ("ha_url", "budget_url", "budget_public_url"):
+        if k in b:
+            b[k] = _clean_url(b[k])
+    for k in SECRET_KEYS & b.keys():
+        b[k] = str(b[k] or "").strip()
     for k, v in b.items():
         if k in PLAIN_KEYS or (k in SECRET_KEYS and v):
             store.put(k, v)
@@ -239,12 +244,23 @@ async def save_settings(req: Request):
     return get_settings()
 
 
+def _clean_url(u):
+    u = str(u or "").strip().rstrip("/")
+    if u and "://" not in u:
+        u = "http://" + u
+    return u
+
+
 @app.post("/api/settings/test/ha")
-async def test_ha():
-    if not ha.configured():
+async def test_ha(req: Request):
+    b = await body(req)
+    saved_url, saved_tok = ha.cfg()
+    url = _clean_url(b.get("ha_url")) or saved_url
+    tok = str(b.get("ha_token") or "").strip() or saved_tok
+    if not url or not tok:
         return {"ok": False, "error": "Add the Home Assistant URL and token first"}
     try:
-        return await ha.ping()
+        return await ha.ping(url, tok)
     except Exception as e:
         return {"ok": False, **_fail(e)}
 

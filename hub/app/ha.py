@@ -36,8 +36,9 @@ def configured() -> bool:
     return bool(url and tok)
 
 
-def _client():
-    url, tok = cfg()
+def _client(url=None, tok=None):
+    if not (url and tok):
+        url, tok = cfg()
     return httpx.AsyncClient(base_url=url, headers={"Authorization": f"Bearer {tok}"}, timeout=TIMEOUT)
 
 
@@ -54,8 +55,9 @@ def bust():
     _cache.pop("states", None)
 
 
-async def ping():
-    async with _client() as c:
+async def ping(url=None, tok=None):
+    """Test a URL + token. The page sends what's in the fields, so you can test before saving."""
+    async with _client(url, tok) as c:
         r = await c.get("/api/")
         r.raise_for_status()
         cfg_r = await c.get("/api/config")
