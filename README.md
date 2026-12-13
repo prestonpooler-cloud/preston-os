@@ -36,8 +36,8 @@ Every new module follows the same pattern: give it a host port here, add a `impo
 
 ## What runs today vs later
 
-Running now: `paperless` (+ `paperless-redis`), `backup`. Budget runs in its own stack, untouched.
-Skipped by `profiles: [later]` until their images exist: `hub`, `daily`, `gym`, `inventory`, `triturf`, `media`.
+Running now: `hub` (the homepage), `paperless` (+ `paperless-redis`), `backup`. Budget runs in its own stack.
+Skipped by `profiles: [later]` until their images exist: `daily`, `gym`, `inventory`, `triturf`, `media`.
 When one ships, delete its `profiles:` line, Update the stack with Re-pull, and uncomment its block in `proxmox-caddy.caddy`.
 
 ## Env vars
@@ -64,11 +64,27 @@ Optional, defaults are fine: `PUID`/`PGID` (`1000`, should own `NAS_PATH/scans`;
 4. **Caddy.** On the LXC: paste the blocks from `proxmox-caddy.caddy` into `/etc/caddy/Caddyfile`, then `caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`.
 5. **Check** `https://budget.prestonpoolermedia.com` and `https://docs.prestonpoolermedia.com` from home and over Tailscale. From cellular without Tailscale you should get the 403.
 
-## Later: hub sign-in
+## Hub (homepage)
+
+`hub/` is the Preston OS homepage: FastAPI + SQLite + a vanilla JS PWA, dark by default (light/auto in Settings).
+GitHub Actions (`.github/workflows/hub-image.yml`) builds `ghcr.io/prestonpooler-cloud/preston-os-hub` on every push to `main` that touches `hub/`.
+
+Tabs: **Today** (clock, weather, safe-to-spend, bills, calendar, rooms, locks, now playing, thermostat), **Home** (every room with Warm / Calm / On / Off and a brightness bar), **Money**, **Work** and **Me** (future modules + Settings).
+
+- **Sign-in**: its own login (cookie lasts a year). First visit asks you to pick a password, or set `HUB_PASSWORD`.
+- **Home Assistant**: URL + long-lived token in Settings (or `HA_URL`/`HA_TOKEN`). Rooms are your HA areas. Warm = 2700K 75%, Calm = 2200K 30%, On = 4000K 100%. An HA scene in an area with "Warm"/"Calm" in its name overrides the built-in one. Unlocking a door always asks first. The hub can only call light/switch/fan/lock/media/scene/thermostat services.
+- **Calendar**: paste Google Calendar's *Secret address in iCal format* in Settings (read-only, no OAuth), or pick a calendar HA already has.
+- **Weather**: Open-Meteo, no key. Search your town in Settings.
+- **Budget**: reads `/api/hub/today` from budget v1.1.2+ with `BUDGET_TOKEN` = budget's `HUB_TOKEN`. Older budget builds fall back to `/api/cashflow` (only works without `APP_PASSWORD`).
+- Add to iPhone: open it in Safari → Share → Add to Home Screen.
+
+Run locally: `cd hub && pip install -r requirements.txt && DATA_DIR=./data uvicorn app.main:app --port 8100`.
+
+## Later: hub sign-in for every app
 
 The original plan had Caddy run `forward_auth` to the hub and pass `X-Remote-User` to each app. That still works with the Proxmox Caddy (`forward_auth 10.10.1.25:8100`), with one change: the app ports are reachable directly on the LAN, so anyone could fake the header. Before turning it on, each app has to trust the header only when the request comes from 10.10.1.26 (a `TRUSTED_PROXY` setting), or the NAS firewall has to limit the module ports to the Caddy LXC. Until then `TRUST_REMOTE_USER` is `false` everywhere and Paperless header sign-on is off.
 
-The hub talks to modules over the `preston-os` Docker network (`http://budget:8000`, etc.). When the hub ships, the budget stack joins it:
+Future modules in this stack are reached over the `preston-os` Docker network (`http://daily:8000`, etc.). Budget is reached on `http://10.10.1.25:8085` for now; if you'd rather use the network, have the budget stack join it and set `BUDGET_URL=http://budget:8000`:
 
 ```yaml
 services:

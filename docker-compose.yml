@@ -8,7 +8,7 @@
 #   8085 budget (own stack)   8010 paperless   8100 hub   8101 daily   8102 gym
 #   8103 inventory            8104 triturf     8105 media
 #
-# Services WITHOUT a "profiles:" line run today (Paperless, backups).
+# Services WITHOUT a "profiles:" line run today (hub, Paperless, backups).
 # Services WITH "profiles: [later]" are skipped until their image exists.
 # When a module ships, delete its "profiles:" line, Update the stack (Re-pull), and add its Caddy block.
 #
@@ -28,31 +28,28 @@ x-module: &module
 
 services:
 
-  # ---------------------------------------------------------------- hub (Phase 1)
+  # ---------------------------------------------------------------- hub: the homepage (home.prestonpoolermedia.com)
   hub:
     <<: *module
     image: ghcr.io/prestonpooler-cloud/preston-os-hub:latest
     container_name: hub
-    profiles: [later]
-    ports: ["8100:8000"]
+    ports: ["8100:8000"]                           # Caddy: home.prestonpoolermedia.com -> 10.10.1.25:8100
     environment:
       <<: *module-env
-      SECRET_KEY: ${HUB_SECRET_KEY:-}
-      BASE_DOMAIN: ${BASE_DOMAIN:?set BASE_DOMAIN in the stack env}
-      # adapters (they store nothing; they read these services)
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      HA_URL: ${HA_URL:-}
+      # Everything below is optional: Home Assistant, calendars, weather spot and budget can all be
+      # set from the hub's own Settings screen instead. An env var here wins over Settings.
+      HUB_PASSWORD: ${HUB_PASSWORD:-}                 # blank = the hub asks you to pick one on first visit
+      HA_URL: ${HA_URL:-}                             # http://10.10.1.11:8123
       HA_TOKEN: ${HA_TOKEN:-}
-      HA_NOTIFY_SERVICE: ${HA_NOTIFY_SERVICE:-}       # e.g. notify.mobile_app_prestons_iphone
-      WEATHER_HOME_ENTITY: ${WEATHER_HOME_ENTITY:-}   # e.g. weather.forecast_home
       FARM_LAT: ${FARM_LAT:-}
       FARM_LON: ${FARM_LON:-}
+      # budget runs in its own stack on 8085, so the hub reaches it through the NAS's LAN IP
+      BUDGET_URL: ${BUDGET_URL:-http://10.10.1.25:8085}
+      BUDGET_TOKEN: ${BUDGET_TOKEN:-}                 # same value as HUB_TOKEN in the budget stack
+      BUDGET_PUBLIC_URL: https://budget.${BASE_DOMAIN:?set BASE_DOMAIN in the stack env}
+      # later modules
       PAPERLESS_URL: http://paperless:8000
       PAPERLESS_TOKEN: ${PAPERLESS_TOKEN:-}
-      # one token per module; the hub sends it when it calls /api/hub/*
-      BUDGET_URL: http://budget:8000
-      BUDGET_TOKEN: ${BUDGET_TOKEN:-}
       DAILY_URL: http://daily:8000
       DAILY_TOKEN: ${DAILY_TOKEN:-}
       GYM_URL: http://gym:8000

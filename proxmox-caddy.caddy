@@ -10,8 +10,11 @@ docs.prestonpoolermedia.com {
 	import private 10.10.1.25:8010
 }
 
+home.prestonpoolermedia.com {
+	import private 10.10.1.25:8100
+}
+
 # ---- later, as each module ships (uncomment + add the DNS record)
-# home.prestonpoolermedia.com  { import private 10.10.1.25:8100 }   # hub
 # daily.prestonpoolermedia.com { import private 10.10.1.25:8101 }
 # gym.prestonpoolermedia.com   { import private 10.10.1.25:8102 }
 # gear.prestonpoolermedia.com  { import private 10.10.1.25:8103 }   # inventory
