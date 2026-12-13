@@ -16,6 +16,7 @@
   <script>document.documentElement.dataset.theme = (localStorage.getItem("theme") === "light" || (localStorage.getItem("theme") === "auto" && !matchMedia("(prefers-color-scheme: dark)").matches)) ? "light" : "dark";</script>
 </head>
 <body>
+  <script src="/static/daily.js?v=__VERSION__" defer></script>
   <script src="/static/app.js?v=__VERSION__" defer></script>
 </body>
 </html>

@@ -102,3 +102,15 @@ Every night at 3:30 AM, `backup` pauses the labeled apps for a few seconds and w
 ## Unused: caddy-godaddy image
 
 An earlier version ran its own Caddy with a GoDaddy DNS plugin (`ghcr.io/prestonpooler-cloud/caddy-godaddy`). It isn't used now. You can delete the package under your GitHub profile → Packages. The build files are in this repo's history (commit `f1e4b31`) if a DNS-challenge wildcard cert is ever wanted.
+
+## Daily (inside the hub, v1.0.2+)
+
+The **Daily** tab has three parts. Everything is stored in the hub's own `/data/hub.db`, so it's in the nightly backup with the rest of the hub.
+
+- **To-do**: quick add, optional date, time and area (Personal, Home, Tri Turf, Media, Church). A to-do with a time sends a push at that time.
+- **Routines**: recurring things on a fixed schedule (every Sunday, every month, Jan 15/Apr 15/Jun 15/Sep 15 for estimated taxes) or counted from when you did it (HVAC filter every 3 months after the last change). Starter packs: Home upkeep, Money & taxes, Media business.
+- **Garage**: log the odometer, set service intervals by miles and/or months, and see what's due soon. It learns your miles per month from the readings and estimates when a mileage-based item comes due. "Log service" marks items done and keeps a history with cost and shop.
+
+The Today screen shows to-dos and routines due today, plus any service that's due soon, and you can check things off right there.
+
+**Reminders** go through Home Assistant: Settings → Reminders → pick `mobile_app_<your phone>`, set the morning push time (default 7:00 AM) and hit "Send a test". Service items only show up in the morning push when they first turn due-soon, when they go overdue, and then once a week, so it doesn't nag daily.

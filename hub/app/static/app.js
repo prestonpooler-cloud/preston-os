@@ -51,6 +51,13 @@ const P = {
   speaker: '<rect x="6" y="3" width="12" height="18" rx="3"/><circle cx="12" cy="14" r="3"/><path d="M12 7h.01"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  car: '<path d="M5 17h14M4 17v-5l2-5h12l2 5v5"/><path d="M4 12h16"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/>',
+  repeat: '<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>',
+  star: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
+  gauge: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/>',
+  wrench: '<path d="M14.5 6.5a4 4 0 0 0 5 5L21 13l-8 8-3-3 8-8-1.5-1.5a4 4 0 0 1-5-5l2.5 2.5 2-2z"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
 };
 const ico = (n, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n] || P.grid}</svg>`;
 const waveArt = () => `<svg class="i" viewBox="0 0 120 120" preserveAspectRatio="none">${P.wave}</svg>`;
@@ -107,9 +114,9 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme
 applyTheme();
 
 // ------------------------------------------------------------------ state
-const S = { tab: "today", weather: null, cal: null, budget: null, home: null, settings: null, user: "", busy: {} };
+const S = { tab: "today", weather: null, cal: null, budget: null, home: null, daily: null, settings: null, user: "", busy: {}, dtab: localStorage.getItem("dtab") || "todo" };
 const TABS = [
-  ["today", "Today", "grid"], ["home", "Home", "home"], ["money", "Money", "wallet"],
+  ["today", "Today", "grid"], ["daily", "Daily", "check"], ["home", "Home", "home"], ["money", "Money", "wallet"],
   ["work", "Work", "briefcase"], ["me", "Me", "user"],
 ];
 
@@ -183,7 +190,7 @@ async function load(key, path) {
 }
 const loadAll = () => Promise.all([
   load("weather", "/api/weather"), load("cal", "/api/calendar?days=7"),
-  load("budget", "/api/budget"), load("home", "/api/home"),
+  load("budget", "/api/budget"), load("home", "/api/home"), load("daily", "/api/daily"),
 ]);
 async function loadSettings() { S.settings = await api("/api/settings"); render(); }
 
@@ -196,6 +203,7 @@ function startPolling() {
   every(10 * 60e3, () => load("weather", "/api/weather"));
   every(5 * 60e3, () => load("cal", "/api/calendar?days=7"));
   every(2 * 60e3, () => load("budget", "/api/budget"));
+  every(2 * 60e3, () => load("daily", "/api/daily"));
   document.onvisibilitychange = () => { if (document.visibilityState === "visible") loadAll(); };
 }
 function stopPolling() { timers.forEach(clearInterval); timers = []; }
@@ -206,7 +214,9 @@ function render() {
   if (!v) return;
   if (S.sheetOpen && S.sheetRender) S.sheetRender();
   const keepY = window.scrollY;
-  v.innerHTML = ({ today: viewToday, home: viewHome, money: viewMoney, work: viewWork, me: viewMe }[S.tab])();
+  const f = document.activeElement, fid = f && v.contains(f) && f.id, fval = fid && f.value, fsel = fid && f.selectionStart;
+  v.innerHTML = ({ today: viewToday, daily: viewDaily, home: viewHome, money: viewMoney, work: viewWork, me: viewMe }[S.tab])();
+  if (fid && $("#" + fid)) { const n = $("#" + fid); n.value = fval; n.focus({ preventScroll: true }); try { n.setSelectionRange(fsel, fsel); } catch {} }
   window.scrollTo(0, keepY);
 }
 
@@ -225,6 +235,9 @@ function clockTile(cls = "w2 w2d w3l") {
   if (S.cal?.configured) chips.push(`${ico("calendar")} ${todays.length ? `${todays.length} event${todays.length > 1 ? "s" : ""} today` : "Nothing on the calendar"}`);
   const bills = (S.budget?.bills || []).filter((b) => Math.round((parseDay(b.date) - parseDay(ymd(now))) / 864e5) <= 3);
   if (bills.length) chips.push(`${ico("bill")} ${bills.length} bill${bills.length > 1 ? "s" : ""} in 3 days`);
+  const dc = S.daily?.summary?.counts;
+  if (dc && dc.tasks + dc.routines) chips.push(`${ico("check")} ${dc.tasks + dc.routines} to do today`);
+  if (dc?.service) chips.push(`${ico("car")} ${dc.service} service due`);
   const lit = (S.home?.rooms || []).filter((r) => r.on && !r.hidden).length;
   if (S.home?.rooms) chips.push(`${ico("bulb")} ${lit ? `${lit} room${lit > 1 ? "s" : ""} lit` : "All lights off"}`);
   const open = (S.home?.locks || []).filter((l) => l.state === "unlocked").length;
@@ -392,6 +405,7 @@ function viewToday() {
     ${safeTile("w2l")}
     ${billsTile("w2l")}
     ${calTile()}
+    ${dailyTile()}
   </div>
   <div class="section-label">Home <a href="#home">All rooms</a></div>
   <div class="grid">
@@ -470,7 +484,6 @@ const SOON = {
     ["box", "Gear & inventory", "Cameras, lenses, truck and farm equipment, with receipts from Paperless.", "Planned"],
   ],
   me: [
-    ["check", "To-do & routines", "Today's tasks, morning brief and evening shutdown.", "Next up"],
     ["book", "Journal & faith", "Bible reading plan, prayer list and quick journal.", "Planned"],
     ["dumbbell", "Gym", "Workouts, lifts and progress.", "Planned"],
   ],
@@ -495,9 +508,10 @@ function viewMe() {
 }
 
 // ------------------------------------------------------------------ sheets
-function openSheet(renderFn) {
+function openSheet(renderFn, form = false) {
   S.sheetOpen = true; S.sheetRender = () => { $("#sheet").innerHTML = `<div class="grab"></div>${renderFn()}`; };
   S.sheetRender();
+  if (form) S.sheetRender = null;   // a form: don't wipe what's being typed when data refreshes
   $("#scrim").style.display = "block";
   requestAnimationFrame(() => { $("#scrim").classList.add("show"); $("#sheet").classList.add("show"); });
 }
@@ -597,6 +611,8 @@ function settingsBody() {
     <button class="switch ${r.hidden ? "" : "on"}" data-act="room-hide" data-arg="${esc(r.id)}" aria-label="Show ${esc(r.name)}"></button></div>`).join("")}
     <div class="note">Rooms come from your Home Assistant areas. To give a room its own Warm or Calm, make an HA scene in that area with "Warm" or "Calm" in the name.</div></div>` : ""}
 
+  ${remindersSettings(s, env)}
+
   <h3 class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:18px 4px 8px">Budget app</h3>
   <div class="group"><div class="stack">
     <input class="field" id="budget_url" placeholder="http://10.10.1.25:8085" value="${esc(s.budget_url || "")}" ${env.has("budget_url") ? "disabled" : ""}>
@@ -623,7 +639,7 @@ async function loadHaCalendars() {
 }
 
 async function saveSettings(patch, msg = "Saved") {
-  try { S.settings = await api("/api/settings", { body: patch }); toast(msg); render(); loadHaCalendars(); loadAll(); }
+  try { S.settings = await api("/api/settings", { body: patch }); toast(msg); render(); loadHaCalendars(); loadNotifyServices(); loadAll(); }
   catch (e) { toast(e.message); }
 }
 
@@ -642,7 +658,7 @@ async function onClick(e) {
   e.preventDefault(); e.stopPropagation();
   switch (act) {
     case "close": return closeSheet();
-    case "settings": settingsSheet(arg); setTimeout(() => { loadHaCalendars(); if (arg) $(`#set-${arg}`)?.scrollIntoView({ behavior: "smooth" }); }, 350); return;
+    case "settings": settingsSheet(arg); setTimeout(() => { loadHaCalendars(); loadNotifyServices(); if (arg) $(`#set-${arg}`)?.scrollIntoView({ behavior: "smooth" }); }, 350); return;
     case "room": return roomSheet(arg);
     case "room-toggle": {
       const r = findRoom(arg); const lit = r.on > 0 || r.switches.some((s) => s.state === "on");
@@ -718,6 +734,7 @@ async function onClick(e) {
     }
     case "pw": try { await api("/api/password", { body: { old: $("#pw_old").value, new: $("#pw_new").value } }); toast("Password changed"); } catch (err) { toast(err.message); } return;
     case "logout": await api("/api/logout", { body: {} }).catch(() => {}); closeSheet(); return boot();
+    default: return dailyClick(act, arg, el);
   }
 }
 

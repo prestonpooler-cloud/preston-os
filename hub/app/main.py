@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import feeds, ha, store
+from . import daily, feeds, ha, reminders, store
 
 HERE = Path(__file__).parent
 VERSION = (HERE / "VERSION").read_text().strip()
@@ -21,8 +21,10 @@ app = FastAPI(title="Preston OS hub", version=VERSION, docs_url=None, redoc_url=
 
 
 @app.on_event("startup")
-def _startup():
+async def _startup():
     store.init()
+    daily.init()
+    app.state.reminders = asyncio.create_task(reminders.loop())
 
 
 # ---------------------------------------------------------------- auth
@@ -204,9 +206,10 @@ async def media_art(entity_id: str):
 # ---------------------------------------------------------------- settings
 
 SECRET_KEYS = {"ha_token", "budget_token"}
-PLAIN_KEYS = {"ha_url", "budget_url", "budget_public_url", "location", "calendars", "rooms", "media_player", "name"}
+PLAIN_KEYS = {"ha_url", "budget_url", "budget_public_url", "location", "calendars", "rooms", "media_player", "name",
+              "notify_service", "digest_time", "digest_on", "hub_public_url"}
 ENV_FOR = {"ha_url": "HA_URL", "ha_token": "HA_TOKEN", "budget_url": "BUDGET_URL", "budget_token": "BUDGET_TOKEN",
-           "budget_public_url": "BUDGET_PUBLIC_URL"}
+           "budget_public_url": "BUDGET_PUBLIC_URL", "hub_public_url": "HUB_PUBLIC_URL"}
 
 
 @app.get("/api/settings")
@@ -215,6 +218,8 @@ def get_settings():
     out["location"] = feeds.location()
     out["calendars"] = store.get("calendars", []) or []
     out["rooms"] = store.get("rooms", {}) or {}
+    out["digest_time"] = out["digest_time"] or "07:00"
+    out["digest_on"] = out["digest_on"] is not False
     for k in SECRET_KEYS:
         out[k + "_set"] = bool(store.conf(k, ENV_FOR.get(k)))
     out["from_env"] = sorted(k for k, env in ENV_FOR.items() if os.environ.get(env))
@@ -281,6 +286,169 @@ async def geocode(q: str):
         return await feeds.geocode(q)
     except Exception as e:
         return []
+
+
+# ---------------------------------------------------------------- daily: to-dos, routines, vehicles
+
+def _guard(fn, *a):
+    try:
+        return fn(*a)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except KeyError:
+        raise HTTPException(404, "Not found")
+
+
+@app.get("/api/daily")
+def daily_all():
+    return {"tasks": daily.list_tasks(), "routines": daily.list_routines(), "vehicles": daily.list_vehicles(),
+            "summary": daily.summary(), "areas": daily.AREAS, "today": daily.today().isoformat(),
+            "starters": {k: {"label": v["label"], "items": [i["title"] for i in v["items"]]} for k, v in daily.STARTERS.items()}}
+
+
+@app.get("/api/daily/summary")
+def daily_summary():
+    return daily.summary()
+
+
+@app.post("/api/daily/tasks")
+async def task_add(req: Request):
+    return {"id": _guard(daily.save_task, await body(req))}
+
+
+@app.post("/api/daily/tasks/{tid}")
+async def task_edit(tid: int, req: Request):
+    return {"id": _guard(daily.save_task, await body(req), tid)}
+
+
+@app.post("/api/daily/tasks/{tid}/done")
+async def task_done(tid: int, req: Request):
+    daily.set_task_done(tid, (await body(req)).get("done", True) is not False)
+    return {"ok": True}
+
+
+@app.delete("/api/daily/tasks/{tid}")
+def task_del(tid: int):
+    daily.delete_task(tid)
+    return {"ok": True}
+
+
+@app.post("/api/daily/tasks-clear")
+def task_clear():
+    daily.clear_done()
+    return {"ok": True}
+
+
+@app.post("/api/daily/routines")
+async def routine_add(req: Request):
+    return {"id": _guard(daily.save_routine, await body(req))}
+
+
+@app.post("/api/daily/routines/{rid}")
+async def routine_edit(rid: int, req: Request):
+    return {"id": _guard(daily.save_routine, await body(req), rid)}
+
+
+@app.post("/api/daily/routines/{rid}/done")
+async def routine_done(rid: int, req: Request):
+    return _guard(daily.complete_routine, rid, bool((await body(req)).get("skip")))
+
+
+@app.post("/api/daily/routines/{rid}/undo")
+async def routine_undo(rid: int, req: Request):
+    b = await body(req)
+    daily.undo_routine(rid, b["prev_due"], b.get("prev_last"))
+    return {"ok": True}
+
+
+@app.delete("/api/daily/routines/{rid}")
+def routine_del(rid: int):
+    daily.delete_routine(rid)
+    return {"ok": True}
+
+
+@app.post("/api/daily/starters/{key}")
+def routine_starter(key: str):
+    return {"added": _guard(daily.add_starter, key)}
+
+
+@app.post("/api/daily/vehicles")
+async def vehicle_add(req: Request):
+    return {"id": _guard(daily.save_vehicle, await body(req))}
+
+
+@app.post("/api/daily/vehicles/{vid}")
+async def vehicle_edit(vid: int, req: Request):
+    return {"id": _guard(daily.save_vehicle, await body(req), vid)}
+
+
+@app.delete("/api/daily/vehicles/{vid}")
+def vehicle_del(vid: int):
+    daily.delete_vehicle(vid)
+    return {"ok": True}
+
+
+@app.post("/api/daily/vehicles/{vid}/odometer")
+async def odometer_add(vid: int, req: Request):
+    b = await body(req)
+    try:
+        miles = int(str(b.get("miles", "")).replace(",", ""))
+    except ValueError:
+        raise HTTPException(400, "Type the mileage")
+    _guard(daily.log_odometer, vid, miles, b.get("day") or None)
+    return daily.vehicle(vid)
+
+
+@app.delete("/api/daily/odometer/{log_id}")
+def odometer_del(log_id: int):
+    daily.delete_odometer(log_id)
+    return {"ok": True}
+
+
+@app.post("/api/daily/vehicles/{vid}/items")
+async def item_add(vid: int, req: Request):
+    return {"id": _guard(daily.save_item, vid, await body(req))}
+
+
+@app.post("/api/daily/vehicles/{vid}/items/{iid}")
+async def item_edit(vid: int, iid: int, req: Request):
+    return {"id": _guard(daily.save_item, vid, await body(req), iid)}
+
+
+@app.delete("/api/daily/items/{iid}")
+def item_del(iid: int):
+    daily.delete_item(iid)
+    return {"ok": True}
+
+
+@app.post("/api/daily/vehicles/{vid}/service")
+async def service_add(vid: int, req: Request):
+    _guard(daily.log_service, vid, await body(req))
+    return daily.vehicle(vid)
+
+
+@app.delete("/api/daily/service/{log_id}")
+def service_del(log_id: int):
+    daily.delete_service(log_id)
+    return {"ok": True}
+
+
+@app.get("/api/settings/notify-services")
+async def notify_services():
+    if not ha.configured():
+        return []
+    try:
+        return await ha.notify_services()
+    except Exception:
+        return []
+
+
+@app.post("/api/daily/test-reminder")
+async def test_reminder():
+    try:
+        return await reminders.send_digest(force=True)
+    except Exception as e:
+        return {"ok": False, **_fail(e)}
 
 
 # ---------------------------------------------------------------- the page

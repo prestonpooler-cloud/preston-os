@@ -47,6 +47,7 @@ services:
       BUDGET_URL: ${BUDGET_URL:-http://10.10.1.25:8085}
       BUDGET_TOKEN: ${BUDGET_TOKEN:-}                 # same value as HUB_TOKEN in the budget stack
       BUDGET_PUBLIC_URL: https://budget.${BASE_DOMAIN:?set BASE_DOMAIN in the stack env}
+      HUB_PUBLIC_URL: https://home.${BASE_DOMAIN}      # link in Daily reminder pushes
       # later modules
       PAPERLESS_URL: http://paperless:8000
       PAPERLESS_TOKEN: ${PAPERLESS_TOKEN:-}
@@ -67,7 +68,8 @@ services:
       interval: 60s
       timeout: 5s
 
-  # ---------------------------------------------------------------- daily: to-do, routines, journal, faith, people, reviews
+  # ---------------------------------------------------------------- daily: journal, faith, people, reviews (later)
+  # To-do, routines and vehicle maintenance live inside the hub (Daily tab, hub v1.0.2+), so this stays off for now.
   daily:
     <<: *module
     image: ghcr.io/prestonpooler-cloud/daily:latest

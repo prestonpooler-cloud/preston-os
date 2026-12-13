@@ -252,3 +252,24 @@ async def calendar_events(entity_id, start, end):
 async def weather_entity(entity_id):
     st = await states()
     return st.get(entity_id)
+
+
+async def notify_services():
+    """The notify.* services HA has (the iPhone app shows up as mobile_app_<phone name>)."""
+    async with _client() as c:
+        r = await c.get("/api/services")
+        r.raise_for_status()
+        for d in r.json():
+            if d.get("domain") == "notify":
+                return sorted(d.get("services", {}).keys(), key=lambda s: (not s.startswith("mobile_app"), s))
+    return []
+
+
+async def notify(service: str, title: str, message: str, url: str | None = None):
+    service = service.removeprefix("notify.")
+    data = {"title": title, "message": message}
+    if url:
+        data["data"] = {"url": url, "clickAction": url, "group": "preston-os"}
+    async with _client() as c:
+        r = await c.post(f"/api/services/notify/{service}", json=data)
+        r.raise_for_status()
