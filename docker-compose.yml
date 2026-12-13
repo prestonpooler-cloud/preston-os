@@ -8,7 +8,7 @@
 #   8085 budget (own stack)   8010 paperless   8100 hub   8101 daily   8102 gym
 #   8103 inventory            8104 triturf     8105 media
 #
-# Services WITHOUT a "profiles:" line run today (hub, Paperless, backups).
+# Services WITHOUT a "profiles:" line run today (hub, gym, triturf, Paperless, backups).
 # Services WITH "profiles: [later]" are skipped until their image exists.
 # When a module ships, delete its "profiles:" line, Update the stack (Re-pull), and add its Caddy block.
 #
@@ -59,6 +59,7 @@ services:
       INVENTORY_URL: http://inventory:8000
       INVENTORY_TOKEN: ${INVENTORY_TOKEN:-}
       TRITURF_URL: http://triturf:8000
+      TRITURF_PUBLIC_URL: https://turf.${BASE_DOMAIN:?set BASE_DOMAIN in the stack env}
       TRITURF_TOKEN: ${TRITURF_TOKEN:-}
       MEDIA_URL: http://media:8000
       MEDIA_TOKEN: ${MEDIA_TOKEN:-}
@@ -114,21 +115,24 @@ services:
     volumes:
       - inventory-data:/data                       # item photos live here too
 
-  # ---------------------------------------------------------------- Tri Turf
+  # ---------------------------------------------------------------- Tri Turf: content + work tracker
+  # Video/photo production, posting calendar, campaigns, shoots, IT + marketing tasks, systems, leads.
+  # Own logins (admin/editor/view only) so Dad and the crew can use it without the rest of Preston OS.
   triturf:
     <<: *module
     image: ghcr.io/prestonpooler-cloud/tri-turf:latest
     container_name: triturf
-    profiles: [later]
-    ports: ["8104:8000"]
+    ports: ["8104:8000"]                           # Caddy: turf.prestonpoolermedia.com -> 10.10.1.25:8104
     environment:
       <<: *module-env
-      HUB_TOKEN: ${TRITURF_TOKEN:-}
-      FARM_LAT: ${FARM_LAT:-}
-      FARM_LON: ${FARM_LON:-}
-      DELIVERY_RADIUS_MILES: "150"
+      HUB_TOKEN: ${TRITURF_TOKEN:-}               # the hub reads the Today tile with this
+      APP_PASSWORD: ${TRITURF_PASSWORD:-}         # blank = the app asks you to make the admin login on first visit
+      PUBLIC_URL: https://turf.${BASE_DOMAIN:?set BASE_DOMAIN in the stack env}   # used in the calendar feed link
+      AI_URL: ${AI_URL:-http://10.10.1.129:11434} # JACK's Ollama (captions, shot lists, ideas)
+      AI_MODEL: ${AI_MODEL:-}                     # blank = qwen3:14b
     volumes:
       - triturf-data:/data
+    healthcheck: *health
 
   # ---------------------------------------------------------------- media business
   media:

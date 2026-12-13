@@ -215,3 +215,41 @@ async def gym():
             return {"configured": True, **r.json()}
     out = await cached("gym", 60, f)
     return {**out, "public_url": public}
+
+
+# ---------------------------------------------------------------- Tri Turf content + work tracker (own container)
+
+def _turf_cfg():
+    return (str(store.conf("triturf_url", "TRITURF_URL", "")).rstrip("/"), store.conf("triturf_token", "TRITURF_TOKEN", ""),
+            str(store.conf("triturf_public_url", "TRITURF_PUBLIC_URL", "")).rstrip("/"))
+
+
+async def triturf():
+    url, tok, public = _turf_cfg()
+    if not url:
+        return {"configured": False}
+
+    async def f():
+        hdr = {"Authorization": f"Bearer {tok}"} if tok else {}
+        async with httpx.AsyncClient(base_url=url, headers=hdr, timeout=8) as c:
+            r = await c.get("/api/hub/today")
+            if r.status_code == 401:
+                return {"configured": True, "error": "Tri Turf refused the hub token. Set TRITURF_TOKEN in the stack (it's Tri Turf's HUB_TOKEN too)."}
+            r.raise_for_status()
+            return {"configured": True, **r.json()}
+    out = await cached("triturf", 60, f)
+    return {**out, "public_url": public}
+
+
+async def triturf_action(action: str, payload: dict):
+    url, tok, _ = _turf_cfg()
+    if not url:
+        raise ValueError("Connect the Tri Turf app in Settings first")
+    async with httpx.AsyncClient(base_url=url, headers={"Authorization": f"Bearer {tok}"}, timeout=8) as c:
+        r = await c.post(f"/api/hub/actions/{action}", json=payload)
+        if r.status_code == 401:
+            raise ValueError("Tri Turf refused the hub token")
+        if r.status_code >= 400:
+            raise ValueError(r.json().get("detail", f"Tri Turf answered {r.status_code}"))
+    bust("triturf")
+    return r.json()

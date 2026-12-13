@@ -384,3 +384,4 @@ input.field[type=date], input.field[type=time] { -webkit-appearance: none; appea
 .adddate input { width: 56px; }
 .toast.has-btn { pointer-events: auto; display: flex; align-items: center; gap: 14px; }
 .toast .undo { color: var(--accent); font-weight: 700; }
+.li .sub.neg { color: var(--bad); }

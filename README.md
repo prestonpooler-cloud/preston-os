@@ -36,8 +36,8 @@ Every new module follows the same pattern: give it a host port here, add a `impo
 
 ## What runs today vs later
 
-Running now: `hub` (the homepage), `gym`, `paperless` (+ `paperless-redis`), `backup`. Budget runs in its own stack.
-Skipped by `profiles: [later]` until their images exist: `daily`, `inventory`, `triturf`, `media`.
+Running now: `hub` (the homepage), `gym`, `triturf`, `paperless` (+ `paperless-redis`), `backup`. Budget runs in its own stack.
+Skipped by `profiles: [later]` until their images exist: `daily`, `inventory`, `media`.
 When one ships, delete its `profiles:` line, Update the stack with Re-pull, and uncomment its block in `proxmox-caddy.caddy`.
 
 ## Env vars
@@ -138,3 +138,22 @@ Steps, active calories, body weight and Apple Watch workouts can come in once a 
 4. **Get Contents of URL**: the URL from Gym → Settings → Apple Health, Method POST, Header `Authorization: Bearer <token from the same screen>`, Request Body JSON = the dictionary.
 
 The paid Health Auto Export app's REST automation also works pointed at the same URL and header. A Watch strength workout near a workout you logged in the app gets merged into it (calories + heart rate) instead of showing twice.
+
+
+## Tri Turf content + work tracker (turf.prestonpoolermedia.com)
+
+Its own container (`triturf/`, image `ghcr.io/prestonpooler-cloud/tri-turf`, port 8104, data in the `triturf-data` volume as `triturf.db`). Built for whoever runs marketing and IT at Tri Turf Sod Farm. See `CHANGELOG.md` for everything in it.
+
+- **Content board**: every reel, long video, photo set, social post, Google Business post, article, email, print piece, ad and website change, from Idea → Planned → Shooting → Editing → Review → Ready → Scheduled → Posted. Each type starts with its own production checklist (ingest + 2-copy backup, cull, color, captions, export 16:9 + 9:16...).
+- **Posting calendar**: each piece gets a slot per platform (Facebook, Instagram, TikTok, YouTube, Google Business, website, email, Nextdoor) with a date/time, status, its own caption, the post link and results (reach, likes, comments, shares, saves, clicks, leads). The piece moves to Posted on its own when every slot is posted. Weekly goals per platform on Today.
+- **Shoots**: day, time, location, customer, photo release, shot list, gear checklist (your kit by default), and which pieces the shoot feeds.
+- **Campaigns** with dates, color, budget/spent, and the leads they brought in. **Leads** log with "how'd you hear about us" so you can see which platform actually sells sod.
+- **Work**: IT, marketing, website and equipment tasks with repeats (starter list: weekly Google Business post, card backups to the NAS, monthly updates, quarterly 2FA review...). **Systems**: every account, domain, software and device with owner, 2FA, renewal date and cost, and where the login lives (never the password).
+- **Library**: where brand files, footage folders, templates and licensed music live (paths or links), and caption/CTA/hashtag snippets that fill in `{phone}`.
+- **Season playbook**: West Tennessee sod-season themes and ideas for every month (Fescue in fall, Bermuda/Zoysia late spring to summer), one tap to add to the board.
+- **JACK** (same Ollama as the gym): captions per platform in the farm's voice, shot lists, and a month of ideas. Nothing is saved until you pick it.
+- **Calendar feed**: an .ics link (Settings) for Apple/Google Calendar or the hub's calendar list.
+- **People**: admin / editor / view only logins, so Dad and your brother can get Tri Turf without the rest of Preston OS.
+- **Hub**: Today shows a Tri Turf tile (posts this week, late items, today's posts, next shoot) and Work has the full tile with a quick idea/task box.
+
+Setup: set `TRITURF_TOKEN` (`openssl rand -hex 24`) in the stack env (optional `TRITURF_PASSWORD`), Update the stack with Re-pull, add the `turf.` block from `proxmox-caddy.caddy` + the GoDaddy/UniFi A records, then open turf.prestonpoolermedia.com, make the admin login, and Share → Add to Home Screen.

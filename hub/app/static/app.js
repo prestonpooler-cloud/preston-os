@@ -114,7 +114,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme
 applyTheme();
 
 // ------------------------------------------------------------------ state
-const S = { tab: "today", weather: null, cal: null, budget: null, home: null, daily: null, gym: null, settings: null, user: "", busy: {}, dtab: localStorage.getItem("dtab") || "todo" };
+const S = { tab: "today", weather: null, cal: null, budget: null, home: null, daily: null, gym: null, turf: null, settings: null, user: "", busy: {}, dtab: localStorage.getItem("dtab") || "todo" };
 const TABS = [
   ["today", "Today", "grid"], ["daily", "Daily", "check"], ["home", "Home", "home"], ["money", "Money", "wallet"],
   ["work", "Work", "briefcase"], ["me", "Me", "user"],
@@ -190,7 +190,7 @@ async function load(key, path) {
 }
 const loadAll = () => Promise.all([
   load("weather", "/api/weather"), load("cal", "/api/calendar?days=7"),
-  load("budget", "/api/budget"), load("home", "/api/home"), load("gym", "/api/gym"), load("daily", "/api/daily"),
+  load("budget", "/api/budget"), load("home", "/api/home"), load("gym", "/api/gym"), load("daily", "/api/daily"), load("turf", "/api/triturf"),
 ]);
 async function loadSettings() { S.settings = await api("/api/settings"); render(); }
 
@@ -205,6 +205,7 @@ function startPolling() {
   every(2 * 60e3, () => load("budget", "/api/budget"));
   every(2 * 60e3, () => load("daily", "/api/daily"));
   every(2 * 60e3, () => load("gym", "/api/gym"));
+  every(2 * 60e3, () => load("turf", "/api/triturf"));
   document.onvisibilitychange = () => { if (document.visibilityState === "visible") loadAll(); };
 }
 function stopPolling() { timers.forEach(clearInterval); timers = []; }
@@ -243,6 +244,13 @@ function clockTile(cls = "w2 w2d w3l") {
   if (gy?.in_progress) chips.push(`${ico("dumbbell")} ${esc(gy.in_progress.name)} in progress`);
   else if (gy?.plan_today && !gy.plan_today.done) chips.push(`${ico("dumbbell")} ${esc(gy.plan_today.name)} day`);
   else if (gy?.done_today?.length) chips.push(`${ico("dumbbell")} Worked out`);
+  const tt = S.turf;
+  if (tt?.configured && !tt.error) {
+    const late = (tt.posts_late?.length || 0) + (tt.overdue?.length || 0);
+    const todayPosts = tt.posts_today?.length || 0;
+    if (late) chips.push(`${ico("sprout")} ${late} Tri Turf late`);
+    else if (todayPosts) chips.push(`${ico("sprout")} ${todayPosts} post${todayPosts > 1 ? "s" : ""} today`);
+  }
   const lit = (S.home?.rooms || []).filter((r) => r.on && !r.hidden).length;
   if (S.home?.rooms) chips.push(`${ico("bulb")} ${lit ? `${lit} room${lit > 1 ? "s" : ""} lit` : "All lights off"}`);
   const open = (S.home?.locks || []).filter((l) => l.state === "unlocked").length;
@@ -412,6 +420,7 @@ function viewToday() {
     ${calTile()}
     ${dailyTile()}
     ${gymTile()}
+    ${turfTile()}
   </div>
   <div class="section-label">Home <a href="#home">All rooms</a></div>
   <div class="grid">
@@ -485,7 +494,6 @@ function viewMoney() {
 
 const SOON = {
   work: [
-    ["sprout", "Tri Turf", "Orders, deliveries within 150 miles, installs and the crew schedule.", "Before spring"],
     ["camera", "Preston Pooler Media", "Shoots, clients, invoices and delivery deadlines.", "Planned"],
     ["box", "Gear & inventory", "Cameras, lenses, truck and farm equipment, with receipts from Paperless.", "Planned"],
   ],
@@ -498,8 +506,8 @@ const soonCards = (k) => SOON[k].map(([ic, name, desc, tag]) => `<section class=
   <p>${desc}</p></section>`).join("");
 
 function viewWork() {
-  return `<div class="page-head"><div><h1>Work</h1><div class="sub">Tri Turf and the media business plug in here</div></div></div>
-  <div class="grid">${calTile("w2 w4d", 7, 12)}${soonCards("work")}</div>`;
+  return `<div class="page-head"><div><h1>Work</h1><div class="sub">Tri Turf content, IT and marketing, and the media business</div></div></div>
+  <div class="grid">${turfTile("w2 w4d", true)}${calTile("w2 w4d", 7, 12)}${soonCards("work")}</div>`;
 }
 
 function viewMe() {
@@ -510,6 +518,35 @@ function viewMe() {
       <div class="bubble">${ico("sliders")}</div><div style="flex:1"><div style="font-weight:650;font-size:16px">Settings</div>
       <div class="muted" style="font-size:13px">Home Assistant, calendars, weather, budget, rooms, theme</div></div>${ico("chev")}</button>
   </div>`;
+}
+
+// ------------------------------------------------------------------ Tri Turf (its own app; the hub shows a tile)
+const PF_SHORT = { facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube", gbp: "Google", website: "Website", email: "Email", nextdoor: "Nextdoor" };
+const relDay = (s) => { const l = dayLabel(s); return /^(Today|Tomorrow|Yesterday)$/.test(l) ? l.toLowerCase() : l; };
+function turfTile(cls = "w2 w2d w3l", full = false) {
+  const t = S.turf;
+  const base = t?.public_url || "";
+  const open = base ? `<a class="linkish" href="${esc(base)}/#today" style="font-weight:600">Open</a>` : "";
+  const head = `<div class="tile-head">${ico("sprout")} Tri Turf<span class="spacer"></span>${open}</div>`;
+  if (!t) return `<section class="tile ${cls}">${head}<div class="skeleton"></div><div class="skeleton" style="width:60%"></div></section>`;
+  if (!t.configured) return full ? `<section class="tile ${cls}">${head}<div class="empty">Connect the Tri Turf content and work tracker in <button data-act="settings">Settings</button></div></section>` : "";
+  if (t.error) return `<section class="tile ${cls}">${head}<div class="err">${esc(t.error)}</div></section>`;
+  const link = (h) => base ? `${esc(base)}/${h}` : "#";
+  const w = t.week || { posted: 0, goal: 0, done: 0 };
+  const late = [...(t.posts_late || []).map((p) => ({ title: p.title, sub: `${PF_SHORT[p.platform] || p.platform} post late`, id: p.item_id })),
+    ...(t.overdue || []).map((i) => ({ title: i.title, sub: `Due ${relDay(i.due)}`, id: i.id }))];
+  const todayPosts = (t.posts_today || []).map((p) => ({ title: p.title, sub: `${PF_SHORT[p.platform] || p.platform} today${p.at && p.at.length > 10 ? " at " + p.at.slice(11, 16) : ""}`, id: p.item_id }));
+  const rows = [...late.map((r) => ({ ...r, bad: true })), ...todayPosts].slice(0, full ? 6 : 3);
+  const tasks = (t.tasks_due || []).length;
+  const shoot = (t.shoots || [])[0];
+  return `<section class="tile ${cls}">${head}
+    <div style="display:flex;align-items:baseline;gap:8px"><div class="big num">${w.posted}</div><div class="muted">of ${w.goal} posts this week</div></div>
+    <div class="bar"><i style="width:${w.goal ? Math.min(100, (w.done / w.goal) * 100) : 0}%"></i></div>
+    ${rows.length ? `<div class="list" style="margin-top:10px">${rows.map((r) => `<a class="li" href="${link("#item/" + r.id)}"><div class="grow"><div class="name">${esc(r.title)}</div><div class="sub ${r.bad ? "neg" : ""}">${esc(r.sub)}</div></div>${ico("chev")}</a>`).join("")}</div>` : `<div class="muted" style="font-size:13px;margin-top:10px">Nothing late or due to post today.</div>`}
+    <div class="muted" style="font-size:12.5px;margin-top:8px">${[tasks ? `${tasks} task${tasks > 1 ? "s" : ""} due` : "", shoot ? `Shoot ${relDay(shoot.day)}: ${esc(shoot.title)}` : "", t.leads?.open ? `${t.leads.open} open lead${t.leads.open > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ") || esc(t.season?.title || "")}</div>
+    ${full ? `<div style="display:flex;gap:8px;margin-top:12px"><input class="field" id="turf-idea" placeholder="Quick idea or task for Tri Turf" style="flex:1">
+      <button class="btn sm" data-act="turf-idea">Idea</button><button class="btn ghost sm" data-act="turf-task">Task</button></div>` : ""}
+  </section>`;
 }
 
 // ------------------------------------------------------------------ gym (its own app; the hub shows a tile)
@@ -672,6 +709,14 @@ function settingsBody() {
     <button class="btn sm" data-act="save-gym" style="align-self:flex-start">Save</button>
   </div></div>
 
+  <h3 class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:18px 4px 8px">Tri Turf app</h3>
+  <div class="group"><div class="stack">
+    <input class="field" id="triturf_url" placeholder="http://triturf:8000" value="${esc(s.triturf_url || "")}" ${env.has("triturf_url") ? "disabled" : ""}>
+    <input class="field" id="triturf_token" type="password" placeholder="${s.triturf_token_set ? "Token saved (paste to replace)" : "Hub token (same as Tri Turf's HUB_TOKEN)"}" ${env.has("triturf_token") ? "disabled" : ""}>
+    <input class="field" id="triturf_public_url" placeholder="https://turf.prestonpoolermedia.com" value="${esc(s.triturf_public_url || "")}" ${env.has("triturf_public_url") ? "disabled" : ""}>
+    <button class="btn sm" data-act="save-turf" style="align-self:flex-start">Save</button>
+  </div></div>
+
   <h3 class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:18px 4px 8px">Account</h3>
   <div class="group"><div class="stack">
     <input class="field" id="pw_old" type="password" placeholder="Current password" autocomplete="current-password">
@@ -782,6 +827,17 @@ async function onClick(e) {
       const patch = { budget_url: $("#budget_url").value.trim(), budget_public_url: $("#budget_public_url").value.trim() };
       const t = $("#budget_token").value.trim(); if (t) patch.budget_token = t;
       return saveSettings(patch, "Budget saved");
+    }
+    case "save-turf": {
+      const patch = { triturf_url: $("#triturf_url").value.trim(), triturf_public_url: $("#triturf_public_url").value.trim() };
+      const t = $("#triturf_token").value.trim(); if (t) patch.triturf_token = t;
+      await saveSettings(patch, "Tri Turf saved"); return load("turf", "/api/triturf");
+    }
+    case "turf-idea": case "turf-task": {
+      const v = $("#turf-idea").value.trim(); if (!v) return toast("Type something first");
+      try { await api(`/api/triturf/${act === "turf-idea" ? "add_idea" : "add_task"}`, { body: { title: v } }); $("#turf-idea").value = ""; toast(act === "turf-idea" ? "Idea added to the board" : "Task added"); load("turf", "/api/triturf"); }
+      catch (e) { toast(e.message); }
+      return;
     }
     case "save-gym": {
       const patch = { gym_url: $("#gym_url").value.trim(), gym_public_url: $("#gym_public_url").value.trim() };

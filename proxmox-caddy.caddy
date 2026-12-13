@@ -18,8 +18,11 @@ gym.prestonpoolermedia.com {
 	import private 10.10.1.25:8102
 }
 
+turf.prestonpoolermedia.com {
+	import private 10.10.1.25:8104
+}
+
 # ---- later, as each module ships (uncomment + add the DNS record)
 # daily.prestonpoolermedia.com { import private 10.10.1.25:8101 }
 # gear.prestonpoolermedia.com  { import private 10.10.1.25:8103 }   # inventory
-# turf.prestonpoolermedia.com  { import private 10.10.1.25:8104 }   # Tri Turf
 # media.prestonpoolermedia.com { import private 10.10.1.25:8105 }

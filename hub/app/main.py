@@ -166,6 +166,29 @@ async def gym():
         return {"configured": True, **_fail(e)}
 
 
+@app.get("/api/triturf")
+async def triturf():
+    try:
+        return await feeds.triturf()
+    except Exception as e:
+        return {"configured": True, **_fail(e)}
+
+
+@app.post("/api/triturf/{action}")
+async def triturf_action(action: str, req: Request):
+    if action not in ("add_idea", "add_task"):
+        raise HTTPException(404, "Unknown action")
+    b = await body(req)
+    if not str(b.get("title", "")).strip():
+        raise HTTPException(400, "Type something first")
+    try:
+        return await feeds.triturf_action(action, {k: b[k] for k in ("title", "kind", "area", "due", "notes") if k in b})
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except httpx.HTTPError as e:
+        raise HTTPException(502, _fail(e)["error"])
+
+
 @app.get("/api/budget")
 async def budget():
     try:
@@ -213,12 +236,14 @@ async def media_art(entity_id: str):
 
 # ---------------------------------------------------------------- settings
 
-SECRET_KEYS = {"ha_token", "budget_token", "gym_token"}
+SECRET_KEYS = {"ha_token", "budget_token", "gym_token", "triturf_token"}
 PLAIN_KEYS = {"ha_url", "budget_url", "budget_public_url", "location", "calendars", "rooms", "media_player", "name",
-              "notify_service", "digest_time", "digest_on", "hub_public_url", "gym_url", "gym_public_url"}
+              "notify_service", "digest_time", "digest_on", "hub_public_url", "gym_url", "gym_public_url",
+              "triturf_url", "triturf_public_url"}
 ENV_FOR = {"ha_url": "HA_URL", "ha_token": "HA_TOKEN", "budget_url": "BUDGET_URL", "budget_token": "BUDGET_TOKEN",
            "budget_public_url": "BUDGET_PUBLIC_URL", "hub_public_url": "HUB_PUBLIC_URL",
-           "gym_url": "GYM_URL", "gym_token": "GYM_TOKEN", "gym_public_url": "GYM_PUBLIC_URL"}
+           "gym_url": "GYM_URL", "gym_token": "GYM_TOKEN", "gym_public_url": "GYM_PUBLIC_URL",
+           "triturf_url": "TRITURF_URL", "triturf_token": "TRITURF_TOKEN", "triturf_public_url": "TRITURF_PUBLIC_URL"}
 
 
 @app.get("/api/settings")
@@ -239,7 +264,7 @@ def get_settings():
 @app.post("/api/settings")
 async def save_settings(req: Request):
     b = await body(req)
-    for k in ("ha_url", "budget_url", "budget_public_url", "gym_url", "gym_public_url"):
+    for k in ("ha_url", "budget_url", "budget_public_url", "gym_url", "gym_public_url", "triturf_url", "triturf_public_url"):
         if k in b:
             b[k] = _clean_url(b[k])
     for k in SECRET_KEYS & b.keys():
@@ -257,6 +282,8 @@ async def save_settings(req: Request):
         feeds.bust("budget")
     if {"gym_url", "gym_token"} & b.keys():
         feeds.bust("gym")
+    if {"triturf_url", "triturf_token"} & b.keys():
+        feeds.bust("triturf")
     return get_settings()
 
 
