@@ -54,6 +54,7 @@ services:
       DAILY_URL: http://daily:8000
       DAILY_TOKEN: ${DAILY_TOKEN:-}
       GYM_URL: http://gym:8000
+      GYM_PUBLIC_URL: https://gym.${BASE_DOMAIN:?set BASE_DOMAIN in the stack env}
       GYM_TOKEN: ${GYM_TOKEN:-}
       INVENTORY_URL: http://inventory:8000
       INVENTORY_TOKEN: ${INVENTORY_TOKEN:-}
@@ -87,13 +88,16 @@ services:
     <<: *module
     image: ghcr.io/prestonpooler-cloud/gym-tracker:latest
     container_name: gym
-    profiles: [later]
-    ports: ["8102:8000"]
+    ports: ["8102:8000"]                           # Caddy: gym.prestonpoolermedia.com -> 10.10.1.25:8102
     environment:
       <<: *module-env
-      HUB_TOKEN: ${GYM_TOKEN:-}
+      HUB_TOKEN: ${GYM_TOKEN:-}                   # the hub reads the Today tile with this
+      APP_PASSWORD: ${GYM_PASSWORD:-}             # blank = the app asks you to pick one on first visit
+      AI_URL: ${AI_URL:-http://10.10.1.129:11434} # JACK's Ollama
+      AI_MODEL: ${AI_MODEL:-}                     # blank = qwen3:14b
     volumes:
       - gym-data:/data
+    healthcheck: *health
 
   # ---------------------------------------------------------------- inventory: gear, vehicles, home, farm equipment
   inventory:

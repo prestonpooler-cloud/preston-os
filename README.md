@@ -36,8 +36,8 @@ Every new module follows the same pattern: give it a host port here, add a `impo
 
 ## What runs today vs later
 
-Running now: `hub` (the homepage), `paperless` (+ `paperless-redis`), `backup`. Budget runs in its own stack.
-Skipped by `profiles: [later]` until their images exist: `daily`, `gym`, `inventory`, `triturf`, `media`.
+Running now: `hub` (the homepage), `gym`, `paperless` (+ `paperless-redis`), `backup`. Budget runs in its own stack.
+Skipped by `profiles: [later]` until their images exist: `daily`, `inventory`, `triturf`, `media`.
 When one ships, delete its `profiles:` line, Update the stack with Re-pull, and uncomment its block in `proxmox-caddy.caddy`.
 
 ## Env vars
@@ -114,3 +114,27 @@ The **Daily** tab has three parts. Everything is stored in the hub's own `/data/
 The Today screen shows to-dos and routines due today, plus any service that's due soon, and you can check things off right there.
 
 **Reminders** go through Home Assistant: Settings → Reminders → pick `mobile_app_<your phone>`, set the morning push time (default 7:00 AM) and hit "Send a test". Service items only show up in the morning push when they first turn due-soon, when they go overdue, and then once a week, so it doesn't nag daily.
+
+
+## Gym app (gym.prestonpoolermedia.com)
+
+Its own container like budget (`gym/`, image `ghcr.io/prestonpooler-cloud/gym-tracker`, port 8102, data in the `gym-data` volume as `gym.db`). It replaces Strong/Hevy-style apps:
+
+- **Log workouts** from a routine, from JACK's plan, or empty. Weight × reps, bodyweight reps (+ added weight), timed holds, cardio minutes + miles. Warm-up sets, rest timer with sound/vibration, swap/reorder exercises. Every tap saves to the phone right away and to the server a moment later, so a dead spot in the gym doesn't lose sets.
+- **Pre-fills** each set from last time, and bumps the weight (↑ 5 lb, per exercise step) when you hit the top of the rep range on every set.
+- **PRs** (heaviest weight, est. 1RM, reps, hold time, distance), history, per-exercise charts and best-weight-for-reps, workouts per week, sets per muscle group, body weight trend.
+- **JACK** (Ollama, `qwen3:14b` by default) builds your week from your setup (goal, days, time, equipment, injuries) plus your last 4 weeks of training. Ask for changes in plain English ("knee's sore, swap legs to Saturday") and rebuild. JACK picks exercises/sets/reps/rest; the weights come from your own history. Plans can be saved as routines.
+- **Hub**: the Today screen shows a Gym tile (today's plan day, start/resume, week dots, steps). Set `GYM_TOKEN` (`openssl rand -hex 24`) in the preston-os stack env; the hub and the gym both read it.
+
+Setup: set `GYM_TOKEN` (and optionally `AI_URL`) in the stack env, Update the stack with Re-pull, add the `gym.` block from `proxmox-caddy.caddy` + the GoDaddy/UniFi A records, then open gym.prestonpoolermedia.com on the iPhone, pick a password, Share → Add to Home Screen.
+
+### Optional: Apple Health
+
+Steps, active calories, body weight and Apple Watch workouts can come in once a day with a free iOS Shortcut (Shortcuts → Automation → Time of Day, 9 PM, Run Immediately):
+
+1. **Find Health Samples** where Type is Steps, Start Date is Today → **Calculate Statistics** Sum. Repeat for Active Energy (Sum) and Weight (Latest, limit 1).
+2. **Find Health Samples** Type Workouts, Start Date is Today (optional).
+3. **Dictionary**: `steps`, `active_kcal`, `weight`, and `date` (Format Date → ISO 8601). For workouts add a `workouts` list of dictionaries with `type`, `start` (ISO 8601), `minutes`, `kcal`.
+4. **Get Contents of URL**: the URL from Gym → Settings → Apple Health, Method POST, Header `Authorization: Bearer <token from the same screen>`, Request Body JSON = the dictionary.
+
+The paid Health Auto Export app's REST automation also works pointed at the same URL and header. A Watch strength workout near a workout you logged in the app gets merged into it (calories + heart rate) instead of showing twice.

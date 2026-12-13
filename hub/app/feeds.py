@@ -194,3 +194,24 @@ async def budget():
             return {"configured": True, **r.json()}
     out = await cached("budget", 60, f)
     return {**out, "public_url": public}
+
+
+# ---------------------------------------------------------------- gym app (own container, like budget)
+
+async def gym():
+    url = str(store.conf("gym_url", "GYM_URL", "")).rstrip("/")
+    tok = store.conf("gym_token", "GYM_TOKEN", "")
+    public = str(store.conf("gym_public_url", "GYM_PUBLIC_URL", "")).rstrip("/")
+    if not url:
+        return {"configured": False}
+
+    async def f():
+        hdr = {"Authorization": f"Bearer {tok}"} if tok else {}
+        async with httpx.AsyncClient(base_url=url, headers=hdr, timeout=8) as c:
+            r = await c.get("/api/hub/today")
+            if r.status_code == 401:
+                return {"configured": True, "error": "Gym refused the hub token. Set GYM_TOKEN in the stack (it's the gym's HUB_TOKEN too)."}
+            r.raise_for_status()
+            return {"configured": True, **r.json()}
+    out = await cached("gym", 60, f)
+    return {**out, "public_url": public}

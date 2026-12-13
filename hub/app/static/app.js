@@ -114,7 +114,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme
 applyTheme();
 
 // ------------------------------------------------------------------ state
-const S = { tab: "today", weather: null, cal: null, budget: null, home: null, daily: null, settings: null, user: "", busy: {}, dtab: localStorage.getItem("dtab") || "todo" };
+const S = { tab: "today", weather: null, cal: null, budget: null, home: null, daily: null, gym: null, settings: null, user: "", busy: {}, dtab: localStorage.getItem("dtab") || "todo" };
 const TABS = [
   ["today", "Today", "grid"], ["daily", "Daily", "check"], ["home", "Home", "home"], ["money", "Money", "wallet"],
   ["work", "Work", "briefcase"], ["me", "Me", "user"],
@@ -190,7 +190,7 @@ async function load(key, path) {
 }
 const loadAll = () => Promise.all([
   load("weather", "/api/weather"), load("cal", "/api/calendar?days=7"),
-  load("budget", "/api/budget"), load("home", "/api/home"), load("daily", "/api/daily"),
+  load("budget", "/api/budget"), load("home", "/api/home"), load("gym", "/api/gym"), load("daily", "/api/daily"),
 ]);
 async function loadSettings() { S.settings = await api("/api/settings"); render(); }
 
@@ -204,6 +204,7 @@ function startPolling() {
   every(5 * 60e3, () => load("cal", "/api/calendar?days=7"));
   every(2 * 60e3, () => load("budget", "/api/budget"));
   every(2 * 60e3, () => load("daily", "/api/daily"));
+  every(2 * 60e3, () => load("gym", "/api/gym"));
   document.onvisibilitychange = () => { if (document.visibilityState === "visible") loadAll(); };
 }
 function stopPolling() { timers.forEach(clearInterval); timers = []; }
@@ -238,6 +239,10 @@ function clockTile(cls = "w2 w2d w3l") {
   const dc = S.daily?.summary?.counts;
   if (dc && dc.tasks + dc.routines) chips.push(`${ico("check")} ${dc.tasks + dc.routines} to do today`);
   if (dc?.service) chips.push(`${ico("car")} ${dc.service} service due`);
+  const gy = S.gym;
+  if (gy?.in_progress) chips.push(`${ico("dumbbell")} ${esc(gy.in_progress.name)} in progress`);
+  else if (gy?.plan_today && !gy.plan_today.done) chips.push(`${ico("dumbbell")} ${esc(gy.plan_today.name)} day`);
+  else if (gy?.done_today?.length) chips.push(`${ico("dumbbell")} Worked out`);
   const lit = (S.home?.rooms || []).filter((r) => r.on && !r.hidden).length;
   if (S.home?.rooms) chips.push(`${ico("bulb")} ${lit ? `${lit} room${lit > 1 ? "s" : ""} lit` : "All lights off"}`);
   const open = (S.home?.locks || []).filter((l) => l.state === "unlocked").length;
@@ -406,6 +411,7 @@ function viewToday() {
     ${billsTile("w2l")}
     ${calTile()}
     ${dailyTile()}
+    ${gymTile()}
   </div>
   <div class="section-label">Home <a href="#home">All rooms</a></div>
   <div class="grid">
@@ -485,7 +491,6 @@ const SOON = {
   ],
   me: [
     ["book", "Journal & faith", "Bible reading plan, prayer list and quick journal.", "Planned"],
-    ["dumbbell", "Gym", "Workouts, lifts and progress.", "Planned"],
   ],
 };
 const soonCards = (k) => SOON[k].map(([ic, name, desc, tag]) => `<section class="tile soon w2 w2d">
@@ -500,11 +505,49 @@ function viewWork() {
 function viewMe() {
   return `<div class="page-head"><div><h1>Me</h1><div class="sub">Signed in as ${esc(S.user)}</div></div>
     <button class="btn ghost sm" data-act="settings">${ico("sliders")} Settings</button></div>
-  <div class="grid">${soonCards("me")}
+  <div class="grid">${gymTile("w2 w2d")}${soonCards("me")}
     <button class="tile tap w2 w2d" data-act="settings" style="display:flex;align-items:center;gap:12px">
       <div class="bubble">${ico("sliders")}</div><div style="flex:1"><div style="font-weight:650;font-size:16px">Settings</div>
       <div class="muted" style="font-size:13px">Home Assistant, calendars, weather, budget, rooms, theme</div></div>${ico("chev")}</button>
   </div>`;
+}
+
+// ------------------------------------------------------------------ gym (its own app; the hub shows a tile)
+function gymTile(cls = "w2 w2d w3l") {
+  const gy = S.gym;
+  const base = gy?.public_url || "";
+  const open = base ? `<a class="linkish" href="${esc(base)}/#today" style="font-weight:600">Open</a>` : "";
+  const head = `<div class="tile-head">${ico("dumbbell")} Gym<span class="spacer"></span>${open}</div>`;
+  if (!gy) return `<section class="tile ${cls}">${head}<div class="skeleton"></div><div class="skeleton" style="width:60%"></div></section>`;
+  if (!gy.configured) return `<section class="tile ${cls}">${head}<div class="empty">Connect the gym app in <button data-act="settings">Settings</button></div></section>`;
+  if (gy.error) return `<section class="tile ${cls}">${head}<div class="err">${esc(gy.error)}</div></section>`;
+  const link = (hash) => base ? `${esc(base)}/${hash}` : "#";
+  let main = "";
+  const exl = (xs) => `<div class="muted" style="font-size:13px;margin:4px 0 12px;line-height:1.45">${xs.slice(0, 6).map(esc).join(" · ")}</div>`;
+  if (gy.in_progress) {
+    main = `<div style="font-weight:700;font-size:20px">${esc(gy.in_progress.name)}</div><div class="muted" style="font-size:13px;margin:2px 0 12px">In progress · ${gy.in_progress.sets} sets done</div>
+      <a class="btn sm" href="${link("#workout")}">${ico("play")} Resume</a>`;
+  } else if (gy.plan_today && !gy.plan_today.done) {
+    const d = gy.plan_today;
+    main = `<div style="font-weight:700;font-size:20px">${esc(d.name)}</div>${d.focus ? `<div class="muted" style="font-size:13px">${esc(d.focus)}</div>` : ""}${exl(d.exercises)}
+      <a class="btn sm" href="${link("#plan/" + encodeURIComponent(d.ref))}">${ico("play")} Start</a>`;
+  } else if (gy.done_today?.length) {
+    const w = gy.done_today[gy.done_today.length - 1];
+    main = `<div style="font-weight:700;font-size:20px">${esc(w.name)} done</div>
+      <div class="muted" style="font-size:13px;margin-top:2px">${[w.minutes ? `${w.minutes} min` : "", w.sets ? `${w.sets} sets` : "", w.prs ? `${w.prs} PR${w.prs > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")}</div>`;
+  } else if (gy.plan?.next) {
+    main = `<div style="font-weight:700;font-size:20px">Rest day</div><div class="muted" style="font-size:13px;margin-top:2px">Next: ${esc(gy.plan.next.name)}, ${dayLabel(gy.plan.next.date)}</div>`;
+  } else if (gy.next) {
+    main = `<div style="font-weight:700;font-size:20px">Up next: ${esc(gy.next.name)}</div>${exl(gy.next.exercises)}
+      <a class="btn sm" href="${link("#start/" + gy.next.id)}">${ico("play")} Start</a>`;
+  } else {
+    main = `<div class="empty">No plan yet. <a class="linkish" href="${link("#jack")}">Have JACK build your week</a></div>`;
+  }
+  const w = gy.week;
+  const dots = w ? `<div style="display:flex;gap:5px;margin-top:14px;align-items:center">${w.days.map((on, i) => `<i title="${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i]}" style="width:12px;height:12px;border-radius:50%;background:${on ? "var(--good)" : "var(--card2)"}"></i>`).join("")}
+    <span class="muted" style="font-size:12.5px;margin-left:6px">${w.count}/${w.goal} this week${gy.streak_weeks ? ` · ${gy.streak_weeks} wk streak` : ""}</span></div>` : "";
+  const act = gy.activity?.steps != null ? `<div class="muted" style="font-size:12.5px;margin-top:6px">${Number(gy.activity.steps).toLocaleString()} steps today${gy.latest_weight ? ` · ${gy.latest_weight.weight} lb` : ""}</div>` : "";
+  return `<section class="tile ${cls}">${head}${main}${dots}${act}</section>`;
 }
 
 // ------------------------------------------------------------------ sheets
@@ -621,6 +664,14 @@ function settingsBody() {
     <button class="btn sm" data-act="save-budget" style="align-self:flex-start">Save</button>
   </div></div>
 
+  <h3 class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:18px 4px 8px">Gym app</h3>
+  <div class="group"><div class="stack">
+    <input class="field" id="gym_url" placeholder="http://gym:8000" value="${esc(s.gym_url || "")}" ${env.has("gym_url") ? "disabled" : ""}>
+    <input class="field" id="gym_token" type="password" placeholder="${s.gym_token_set ? "Token saved (paste to replace)" : "Hub token (same as the gym's HUB_TOKEN)"}" ${env.has("gym_token") ? "disabled" : ""}>
+    <input class="field" id="gym_public_url" placeholder="https://gym.prestonpoolermedia.com" value="${esc(s.gym_public_url || "")}" ${env.has("gym_public_url") ? "disabled" : ""}>
+    <button class="btn sm" data-act="save-gym" style="align-self:flex-start">Save</button>
+  </div></div>
+
   <h3 class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:18px 4px 8px">Account</h3>
   <div class="group"><div class="stack">
     <input class="field" id="pw_old" type="password" placeholder="Current password" autocomplete="current-password">
@@ -731,6 +782,11 @@ async function onClick(e) {
       const patch = { budget_url: $("#budget_url").value.trim(), budget_public_url: $("#budget_public_url").value.trim() };
       const t = $("#budget_token").value.trim(); if (t) patch.budget_token = t;
       return saveSettings(patch, "Budget saved");
+    }
+    case "save-gym": {
+      const patch = { gym_url: $("#gym_url").value.trim(), gym_public_url: $("#gym_public_url").value.trim() };
+      const t = $("#gym_token").value.trim(); if (t) patch.gym_token = t;
+      await saveSettings(patch, "Gym saved"); return load("gym", "/api/gym");
     }
     case "pw": try { await api("/api/password", { body: { old: $("#pw_old").value, new: $("#pw_new").value } }); toast("Password changed"); } catch (err) { toast(err.message); } return;
     case "logout": await api("/api/logout", { body: {} }).catch(() => {}); closeSheet(); return boot();
