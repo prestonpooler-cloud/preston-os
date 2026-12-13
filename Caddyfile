@@ -1,0 +1,82 @@
+# Preston OS Caddyfile.
+# One wildcard cert for *.home.<domain> via the GoDaddy DNS challenge.
+# These names only exist in UniFi local DNS (and over Tailscale split DNS), never in public DNS.
+# Runs on the UGREEN NAS; Caddyfile lives at ${STACK_DIR}/Caddyfile (default /volume1/docker/preston-os).
+
+{
+	email {$ACME_EMAIL}
+}
+
+# Until the hub ships, only budget and docs answer. hub/daily/gym/gear/turf/media
+# give a 502 until their containers exist (their profiles: [later] line is removed).
+#
+# Sign-in check: every request asks the hub "is this person signed in?" first.
+# Not signed in -> the hub answers with a redirect to its login page.
+(auth) {
+	request_header -X-Remote-User          # never trust this header from the outside
+	forward_auth hub:8000 {
+		uri /auth/verify
+		copy_headers X-Remote-User X-Remote-Groups
+	}
+}
+
+home.{$BASE_DOMAIN}, *.home.{$BASE_DOMAIN} {
+	request_header -X-Remote-User              # strip it on every site, signed-in check or not
+
+	tls {
+		# GoDaddy Personal Access Token (sent as Bearer), or a classic "KEY:SECRET" pair
+		dns godaddy {$GODADDY_TOKEN}
+	}
+
+	# Hub: home screen + login page. It checks sessions itself.
+	@hub host home.{$BASE_DOMAIN}
+	handle @hub {
+		reverse_proxy hub:8000
+	}
+
+	@budget host budget.home.{$BASE_DOMAIN}
+	handle @budget {
+		# import auth                       # turn on once the hub ships; budget's APP_PASSWORD covers it until then
+		reverse_proxy budget:8000
+	}
+
+	@daily host daily.home.{$BASE_DOMAIN}
+	handle @daily {
+		import auth
+		reverse_proxy daily:8000
+	}
+
+	@gym host gym.home.{$BASE_DOMAIN}
+	handle @gym {
+		import auth
+		reverse_proxy gym:8000
+	}
+
+	@inventory host gear.home.{$BASE_DOMAIN}
+	handle @inventory {
+		import auth
+		reverse_proxy inventory:8000
+	}
+
+	@triturf host turf.home.{$BASE_DOMAIN}
+	handle @triturf {
+		import auth
+		reverse_proxy triturf:8000
+	}
+
+	@media host media.home.{$BASE_DOMAIN}
+	handle @media {
+		import auth
+		reverse_proxy media:8000
+	}
+
+	@docs host docs.home.{$BASE_DOMAIN}
+	handle @docs {
+		# import auth                       # turn on once the hub ships; Paperless has its own login until then
+		reverse_proxy paperless:8000
+	}
+
+	handle {
+		respond "Nothing here." 404
+	}
+}

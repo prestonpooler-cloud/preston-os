@@ -1,0 +1,230 @@
+# Preston OS: one dashboard, many containers.
+# Deploy as a single Portainer stack named "preston-os".
+# Secrets come from stack environment variables (see .env.example). Nothing here is
+# exposed to the internet: Caddy binds to the LAN IP only, and remote access is Tailscale.
+#
+# Services WITHOUT a "profiles:" line run today (Caddy, Paperless, backups).
+# Services WITH "profiles: [later]" are skipped until their image exists.
+# When a module ships, delete its "profiles:" line and Update the stack (Re-pull).
+#
+# The budget app stays in its own Portainer stack ("budget", container "budget", port 8085).
+# It joins this stack's "preston-os" network as an external network so Caddy can reach budget:8000.
+# Deploy this stack first so the network exists. See README "Join the budget stack".
+
+name: preston-os
+
+x-module: &module
+  restart: unless-stopped
+  networks: [preston-os]
+  environment: &module-env
+    TZ: America/Chicago
+    TRUST_REMOTE_USER: "true"          # trust X-Remote-User from Caddy (only reachable on this network)
+  labels:
+    docker-volume-backup.stop-during-backup: "true"   # paused for a few seconds during the nightly backup
+
+services:
+
+  # ---------------------------------------------------------------- edge
+  caddy:
+    image: ghcr.io/prestonpooler-cloud/caddy-godaddy:latest   # Caddy + GoDaddy DNS plugin, built from caddy/Dockerfile
+    container_name: caddy
+    restart: unless-stopped
+    networks: [preston-os]
+    ports:
+      - "${LAN_IP:?set LAN_IP in the stack env}:${HTTPS_PORT:-443}:443"   # LAN IP only; UniFi local DNS points *.home.<domain> here
+      - "${LAN_IP:?set LAN_IP in the stack env}:${HTTP_PORT:-80}:80"      # redirect to https (not needed for certs: DNS challenge)
+    environment:
+      TZ: America/Chicago
+      BASE_DOMAIN: ${BASE_DOMAIN:?set BASE_DOMAIN in the stack env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in the stack env}
+      GODADDY_TOKEN: ${GODADDY_TOKEN:?set GODADDY_TOKEN in the stack env}   # Personal Access Token (or classic KEY:SECRET)
+    volumes:
+      - ${STACK_DIR:-/volume1/docker/preston-os}/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data               # certificates live here; keep this volume
+      - caddy-config:/config
+
+  # ---------------------------------------------------------------- hub (Phase 1)
+  hub:
+    <<: *module
+    image: ghcr.io/prestonpooler-cloud/preston-os-hub:latest
+    container_name: hub
+    profiles: [later]
+    environment:
+      <<: *module-env
+      SECRET_KEY: ${HUB_SECRET_KEY:-}
+      BASE_DOMAIN: ${BASE_DOMAIN:?set BASE_DOMAIN in the stack env}
+      # adapters (they store nothing; they read these services)
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      HA_URL: ${HA_URL:-}
+      HA_TOKEN: ${HA_TOKEN:-}
+      HA_NOTIFY_SERVICE: ${HA_NOTIFY_SERVICE:-}       # e.g. notify.mobile_app_prestons_iphone
+      WEATHER_HOME_ENTITY: ${WEATHER_HOME_ENTITY:-}   # e.g. weather.forecast_home
+      FARM_LAT: ${FARM_LAT:-}
+      FARM_LON: ${FARM_LON:-}
+      PAPERLESS_URL: http://paperless:8000
+      PAPERLESS_TOKEN: ${PAPERLESS_TOKEN:-}
+      # one token per module; the hub sends it when it calls /api/hub/*
+      BUDGET_URL: http://budget:8000
+      BUDGET_TOKEN: ${BUDGET_TOKEN:-}
+      DAILY_URL: http://daily:8000
+      DAILY_TOKEN: ${DAILY_TOKEN:-}
+      GYM_URL: http://gym:8000
+      GYM_TOKEN: ${GYM_TOKEN:-}
+      INVENTORY_URL: http://inventory:8000
+      INVENTORY_TOKEN: ${INVENTORY_TOKEN:-}
+      TRITURF_URL: http://triturf:8000
+      TRITURF_TOKEN: ${TRITURF_TOKEN:-}
+      MEDIA_URL: http://media:8000
+      MEDIA_TOKEN: ${MEDIA_TOKEN:-}
+    volumes:
+      - hub-data:/data
+    healthcheck: &health
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/hub/health')"]
+      interval: 60s
+      timeout: 5s
+
+  # ---------------------------------------------------------------- daily: to-do, routines, journal, faith, people, reviews
+  daily:
+    <<: *module
+    image: ghcr.io/prestonpooler-cloud/daily:latest
+    container_name: daily
+    profiles: [later]
+    environment:
+      <<: *module-env
+      HUB_TOKEN: ${DAILY_TOKEN:-}
+    volumes:
+      - daily-data:/data
+
+  # ---------------------------------------------------------------- gym tracker
+  gym:
+    <<: *module
+    image: ghcr.io/prestonpooler-cloud/gym-tracker:latest
+    container_name: gym
+    profiles: [later]
+    environment:
+      <<: *module-env
+      HUB_TOKEN: ${GYM_TOKEN:-}
+    volumes:
+      - gym-data:/data
+
+  # ---------------------------------------------------------------- inventory: gear, vehicles, home, farm equipment
+  inventory:
+    <<: *module
+    image: ghcr.io/prestonpooler-cloud/inventory:latest
+    container_name: inventory
+    profiles: [later]
+    environment:
+      <<: *module-env
+      HUB_TOKEN: ${INVENTORY_TOKEN:-}
+      PAPERLESS_URL: http://paperless:8000        # link manuals, warranties and receipts
+      PAPERLESS_TOKEN: ${PAPERLESS_TOKEN:-}
+    volumes:
+      - inventory-data:/data                       # item photos live here too
+
+  # ---------------------------------------------------------------- Tri Turf
+  triturf:
+    <<: *module
+    image: ghcr.io/prestonpooler-cloud/tri-turf:latest
+    container_name: triturf
+    profiles: [later]
+    environment:
+      <<: *module-env
+      HUB_TOKEN: ${TRITURF_TOKEN:-}
+      FARM_LAT: ${FARM_LAT:-}
+      FARM_LON: ${FARM_LON:-}
+      DELIVERY_RADIUS_MILES: "150"
+    volumes:
+      - triturf-data:/data
+
+  # ---------------------------------------------------------------- media business
+  media:
+    <<: *module
+    image: ghcr.io/prestonpooler-cloud/media-biz:latest
+    container_name: media
+    profiles: [later]
+    environment:
+      <<: *module-env
+      HUB_TOKEN: ${MEDIA_TOKEN:-}
+      INVENTORY_URL: http://inventory:8000         # packing lists pull from inventory
+      INVENTORY_TOKEN: ${INVENTORY_TOKEN:-}
+    volumes:
+      - media-data:/data
+
+  # ---------------------------------------------------------------- documents (off the shelf)
+  paperless:
+    <<: *module
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    container_name: paperless
+    depends_on: [paperless-redis]
+    environment:
+      <<: *module-env
+      PAPERLESS_REDIS: redis://paperless-redis:6379
+      PAPERLESS_URL: https://docs.${BASE_DOMAIN:?set BASE_DOMAIN in the stack env}
+      PAPERLESS_SECRET_KEY: ${PAPERLESS_SECRET_KEY:?set PAPERLESS_SECRET_KEY in the stack env}
+      PAPERLESS_TIME_ZONE: America/Chicago
+      PAPERLESS_OCR_LANGUAGE: eng
+      PAPERLESS_ADMIN_USER: preston
+      PAPERLESS_ADMIN_PASSWORD: ${PAPERLESS_ADMIN_PASSWORD:?set PAPERLESS_ADMIN_PASSWORD in the stack env}   # first start only
+      USERMAP_UID: ${PUID:-1000}
+      USERMAP_GID: ${PGID:-1000}
+      # single sign-on through the hub (Caddy forwards X-Remote-User); leave false until the hub ships
+      PAPERLESS_ENABLE_HTTP_REMOTE_USER: ${PAPERLESS_SSO:-false}
+      PAPERLESS_HTTP_REMOTE_USER_HEADER_NAME: HTTP_X_REMOTE_USER
+      # no PAPERLESS_DBHOST = SQLite, plenty for one person
+    volumes:
+      - paperless-data:/usr/src/paperless/data
+      - paperless-media:/usr/src/paperless/media
+      - ${NAS_PATH:?set NAS_PATH in the stack env}/scans:/usr/src/paperless/consume   # drop or scan PDFs into this folder
+      - paperless-export:/usr/src/paperless/export
+
+  paperless-redis:
+    image: redis:7
+    container_name: paperless-redis
+    restart: unless-stopped
+    networks: [preston-os]
+    volumes:
+      - paperless-redis:/data
+
+  # ---------------------------------------------------------------- nightly encrypted backups to the NAS
+  backup:
+    image: offen/docker-volume-backup:v2
+    container_name: backup
+    restart: unless-stopped
+    environment:
+      TZ: America/Chicago
+      BACKUP_CRON_EXPRESSION: "30 3 * * *"         # 3:30 AM every night
+      BACKUP_FILENAME: preston-os-%Y-%m-%d.tar.gz
+      BACKUP_RETENTION_DAYS: "30"
+      GPG_PASSPHRASE: ${BACKUP_PASSPHRASE:?set BACKUP_PASSPHRASE in the stack env}         # journal and faith notes are in here; keep it encrypted
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro   # lets it pause containers labeled for backup
+      - ${NAS_PATH:?set NAS_PATH in the stack env}/backups:/archive
+      - caddy-data:/backup/caddy-data:ro
+      - hub-data:/backup/hub:ro
+      - daily-data:/backup/daily:ro
+      - gym-data:/backup/gym:ro
+      - inventory-data:/backup/inventory:ro
+      - triturf-data:/backup/triturf:ro
+      - media-data:/backup/media:ro
+      - paperless-data:/backup/paperless-data:ro
+      - paperless-media:/backup/paperless-media:ro
+
+networks:
+  preston-os:
+    name: preston-os          # fixed name (no stack prefix) so other stacks can join it as external
+
+volumes:
+  caddy-data:
+  caddy-config:
+  hub-data:
+  daily-data:
+  gym-data:
+  inventory-data:
+  triturf-data:
+  media-data:
+  paperless-data:
+  paperless-media:
+  paperless-export:
+  paperless-redis:
+
